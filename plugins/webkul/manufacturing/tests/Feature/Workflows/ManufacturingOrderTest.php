@@ -290,6 +290,51 @@ it('produces a by-product tied to an operation without writing the manufacturing
         ->and($byproductMove->mo_operation_id)->toBe($operation->id);
 });
 
+it('keeps the charcoal dust by-product on its grinding operation through a quantity change, its work order and production', function () {
+    $charcoal = ManufacturingHelper::product(['name' => 'Arang']);
+    $charcoalDust = ManufacturingHelper::product(['name' => 'Debu Arang']);
+    $workCenter = ManufacturingHelper::workCenter();
+
+    $bom = ManufacturingHelper::bom($this->finished, [[$charcoal, 2]]);
+    $grinding = ManufacturingHelper::operation($bom, $workCenter, ['name' => 'Penyerbukan']);
+    $byproduct = ManufacturingHelper::byproduct($bom, $charcoalDust, 1);
+    $byproduct->update(['operation_id' => $grinding->id]);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+
+    $dustMove = fn () => $order->refresh()->finishedMoves->firstWhere('byproduct_id', $byproduct->id);
+
+    expect($dustMove()->mo_operation_id)->toBe($grinding->id)
+        ->and($dustMove()->operation_id)->toBeNull();
+
+    $order->update(['quantity' => 10]);
+
+    expect($dustMove()->mo_operation_id)->toBe($grinding->id)
+        ->and((float) $dustMove()->product_uom_qty)->toBe(10.0);
+
+    $workOrder = ManufacturingHelper::workOrder($order, $workCenter, $grinding);
+
+    InventoryHelper::stockUp($charcoal, $this->stock, 20);
+
+    ManufacturingHelper::confirm($order);
+
+    expect($dustMove()->work_order_id)->toBe($workOrder->id)
+        ->and($dustMove()->mo_operation_id)->toBe($grinding->id);
+
+    ManufacturingHelper::startWorkOrder($workOrder);
+    ManufacturingHelper::finishWorkOrder($workOrder);
+
+    expect($workOrder->refresh()->state)->toBe(WorkOrderState::DONE)
+        ->and($dustMove()->is_picked)->toBeTrue()
+        ->and((float) $dustMove()->quantity)->toBe(10.0);
+
+    ManufacturingHelper::produce($order, 10);
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and(InventoryHelper::onHand($charcoalDust, $this->stock))->toBe(10.0)
+        ->and($dustMove()->mo_operation_id)->toBe($grinding->id);
+});
+
 it('marks the work order ready when confirming an order whose components are fully reserved', function () {
     $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2]]);
 
