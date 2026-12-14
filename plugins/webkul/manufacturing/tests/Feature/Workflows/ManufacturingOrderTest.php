@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Inventory\Facades\Inventory as InventoryFacade;
+use Webkul\Inventory\Models\Move as InventoryMove;
 use Webkul\Manufacturing\Enums\BillOfMaterialConsumption;
 use Webkul\Manufacturing\Enums\ManufacturingOrderReservationState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
@@ -335,6 +337,61 @@ it('keeps the charcoal dust by-product on its grinding operation through a quant
         ->and($dustMove()->mo_operation_id)->toBe($grinding->id);
 });
 
+it('keeps the by-product on its second operation in a two-operation bill of material, picked with the production quantity once work starts', function () {
+    $charcoal = ManufacturingHelper::product(['name' => 'Arang']);
+    $charcoalDust = ManufacturingHelper::product(['name' => 'Debu Arang']);
+    $workCenter = ManufacturingHelper::workCenter();
+
+    $bom = ManufacturingHelper::bom($this->finished, [[$charcoal, 2]]);
+    $grinding = ManufacturingHelper::operation($bom, $workCenter, ['name' => 'Penyerbukan']);
+    $pressing = ManufacturingHelper::operation($bom, $workCenter, ['name' => 'Pencetakan']);
+    $byproduct = ManufacturingHelper::byproduct($bom, $charcoalDust, 1);
+    $byproduct->update(['operation_id' => $pressing->id]);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+
+    $dustMove = fn () => $order->refresh()->finishedMoves->firstWhere('byproduct_id', $byproduct->id);
+
+    expect($dustMove()->mo_operation_id)->toBe($pressing->id);
+
+    $grindingWorkOrder = ManufacturingHelper::workOrder($order, $workCenter, $grinding);
+    $pressingWorkOrder = ManufacturingHelper::workOrder($order, $workCenter, $pressing);
+
+    InventoryHelper::stockUp($charcoal, $this->stock, 10);
+
+    ManufacturingHelper::confirm($order);
+
+    expect($dustMove()->work_order_id)->toBe($pressingWorkOrder->id)
+        ->and($dustMove()->mo_operation_id)->toBe($pressing->id);
+
+    ManufacturingHelper::startWorkOrder($grindingWorkOrder);
+
+    expect($order->refresh()->quantity_producing)->toEqual(5.0)
+        ->and($dustMove()->is_picked)->toBeTrue()
+        ->and((float) $dustMove()->quantity)->toBe(5.0)
+        ->and($dustMove()->mo_operation_id)->toBe($pressing->id)
+        ->and($dustMove()->work_order_id)->toBe($pressingWorkOrder->id);
+
+    ManufacturingHelper::finishWorkOrder($grindingWorkOrder);
+
+    expect($grindingWorkOrder->refresh()->state)->toBe(WorkOrderState::DONE)
+        ->and($dustMove()->mo_operation_id)->toBe($pressing->id)
+        ->and($dustMove()->work_order_id)->toBe($pressingWorkOrder->id);
+
+    ManufacturingHelper::startWorkOrder($pressingWorkOrder);
+    ManufacturingHelper::finishWorkOrder($pressingWorkOrder);
+
+    expect($pressingWorkOrder->refresh()->state)->toBe(WorkOrderState::DONE)
+        ->and((float) $dustMove()->quantity)->toBe(5.0)
+        ->and($dustMove()->mo_operation_id)->toBe($pressing->id);
+
+    ManufacturingHelper::produce($order, 5);
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and(InventoryHelper::onHand($charcoalDust, $this->stock))->toBe(5.0)
+        ->and($dustMove()->mo_operation_id)->toBe($pressing->id);
+});
+
 it('marks the work order ready when confirming an order whose components are fully reserved', function () {
     $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2]]);
 
@@ -365,6 +422,92 @@ it('reserves waiting components and readies the work order when availability is 
     InventoryHelper::stockUp($this->componentA, $this->stock, 6);
 
     Manufacturing::checkAvailabilityManufacturingOrder($order->refresh());
+
+    expect($order->refresh()->reservation_state)->toBe(ManufacturingOrderReservationState::ASSIGNED)
+        ->and($workOrder->refresh()->state)->toBe(WorkOrderState::READY);
+});
+
+it('readies the work order when its components are reserved from inventory without checking availability', function () {
+    $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2]]);
+
+    InventoryHelper::stockUp($this->componentA, $this->stock, 4);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+    $workOrder = ManufacturingHelper::workOrder($order, ManufacturingHelper::workCenter());
+
+    ManufacturingHelper::confirm($order);
+
+    expect($workOrder->refresh()->state)->toBe(WorkOrderState::WAITING);
+
+    InventoryHelper::stockUp($this->componentA, $this->stock, 6);
+
+    InventoryFacade::reserveMoves(InventoryMove::whereIn('id', $order->rawMaterialMoves()->pluck('id'))->get());
+
+    expect($order->refresh()->reservation_state)->toBe(ManufacturingOrderReservationState::ASSIGNED)
+        ->and($workOrder->refresh()->production_availability)->toBe(WorkOrderProductionAvailability::ASSIGNED)
+        ->and($workOrder->state)->toBe(WorkOrderState::READY);
+});
+
+it('readies the work order when the missing components are added through a stock quantity update', function () {
+    $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2]]);
+
+    $stockQuantity = InventoryHelper::stockUp($this->componentA, $this->stock, 4);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+    $workOrder = ManufacturingHelper::workOrder($order, ManufacturingHelper::workCenter());
+
+    ManufacturingHelper::confirm($order);
+
+    expect($workOrder->refresh()->state)->toBe(WorkOrderState::WAITING);
+
+    $stockQuantity->refresh()->update([
+        'quantity'                => 10,
+        'inventory_diff_quantity' => 6,
+    ]);
+
+    $componentMove = $order->rawMaterialMoves()->first();
+
+    expect($componentMove->state)->toBe(MoveState::ASSIGNED)
+        ->and((float) $componentMove->quantity)->toBe(10.0)
+        ->and($order->refresh()->reservation_state)->toBe(ManufacturingOrderReservationState::ASSIGNED)
+        ->and($workOrder->refresh()->production_availability)->toBe(WorkOrderProductionAvailability::ASSIGNED)
+        ->and($workOrder->state)->toBe(WorkOrderState::READY);
+});
+
+it('readies the work order on confirmation even when the draft component moves were already loaded', function () {
+    $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2]]);
+
+    InventoryHelper::stockUp($this->componentA, $this->stock, 10);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+    $workOrder = ManufacturingHelper::workOrder($order, ManufacturingHelper::workCenter());
+
+    $order->load('rawMaterialMoves');
+
+    expect($order->rawMaterialMoves->every(fn ($move) => $move->state === MoveState::DRAFT))->toBeTrue();
+
+    Manufacturing::confirmManufacturingOrder($order);
+
+    expect($order->refresh()->reservation_state)->toBe(ManufacturingOrderReservationState::ASSIGNED)
+        ->and($workOrder->refresh()->state)->toBe(WorkOrderState::READY);
+});
+
+it('keeps the work order waiting until every component is reserved', function () {
+    $bom = ManufacturingHelper::bom($this->finished, [[$this->componentA, 2], [$this->componentB, 1]]);
+
+    InventoryHelper::stockUp($this->componentA, $this->stock, 10);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->finished, $bom, 5);
+    $workOrder = ManufacturingHelper::workOrder($order, ManufacturingHelper::workCenter());
+
+    ManufacturingHelper::confirm($order);
+
+    expect($order->refresh()->reservation_state)->not->toBe(ManufacturingOrderReservationState::ASSIGNED)
+        ->and($workOrder->refresh()->state)->toBe(WorkOrderState::WAITING);
+
+    InventoryHelper::stockUp($this->componentB, $this->stock, 5);
+
+    InventoryFacade::reserveMoves(InventoryMove::whereIn('id', $order->rawMaterialMoves()->pluck('id'))->get());
 
     expect($order->refresh()->reservation_state)->toBe(ManufacturingOrderReservationState::ASSIGNED)
         ->and($workOrder->refresh()->state)->toBe(WorkOrderState::READY);

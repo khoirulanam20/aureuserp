@@ -43,9 +43,43 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 - `plugins/webkul/manufacturing/tests/Feature/Workflows/ManufacturingOrderTest.php`, test *"keeps the charcoal dust by-product on its grinding operation …"*.
 - Skenarionya debu arang dari operasi penyerbukan. Test ini mengecek bahwa nilainya bertahan saat jumlah MO diubah, saat work order dibuat dan selesai, sampai produksi selesai.
 
+- Test *"keeps the by-product on its second operation in a two-operation bill of material, picked with the production quantity once work starts"*: by-product di operasi kedua tetap tercatat di operasi itu dan terhubung ke work order-nya.
+  - Test ini juga mendokumentasikan perilaku bawaan: by-product sudah ter-pick saat work order **pertama** di-Start. Penyebabnya, `WorkOrder::start()` mengisi `quantity_producing` MO, lalu `Order::setQuantityProducing()` menandai semua bahan dan by-product sekaligus. Perilaku ini sama dengan Odoo community dan sengaja **tidak** diubah. Jadi `is_picked` bukan bukti operasinya benar; buktinya `mo_operation_id` dan `work_order_id`.
+
 **Cara cek:** kalau test ini gagal setelah update, periksa dua lokasi di atas.
 ```
-php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/ManufacturingOrderTest.php --filter="charcoal dust"
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/ManufacturingOrderTest.php --filter="charcoal dust|two-operation"
+```
+
+---
+
+## Task 55: Work Order tidak macet menunggu bahan
+
+**Masalah:** setelah MO di-Confirm, Work Order bisa tertahan di status **Waiting for components** walaupun bahan sudah lengkap. Seharusnya statusnya **Ready**. Kasus nyatanya (MO/00013): stok Arang ditambah lewat **Update Quantity** (penyesuaian stok), tapi move bahan MO tidak di-reserve ulang. Akibatnya Work Order baru jadi Ready setelah **Check Availability** diklik manual. Tidak ada tombol baru; yang berubah hanya kolom **Status** di **Manufacturing → Operations → Work Orders** dan di tab **Work Orders** pada MO.
+
+**Yang sudah ada di upstream (tidak diubah):**
+- `plugins/webkul/manufacturing/src/Models/Order.php`:
+  - Hook `updated`, saat `state` berubah: `unsetRelation('rawMaterialMoves')` dijalankan sebelum `computeReservationState()`.
+  - `syncWorkOrdersAvailability()` menurunkan `reservation_state` MO ke `production_availability` setiap Work Order, lalu `WorkOrder::computeState()` mengubah statusnya menjadi `ready`.
+- `plugins/webkul/manufacturing/src/Observers/MoveObserver.php`: setiap move bahan berubah, reservasi MO dihitung ulang dan `syncWorkOrdersAvailability()` dipanggil.
+- Penerimaan barang (Receipt di-Validate) sudah me-reserve move yang menunggu lewat `MoveCompleter::reserveWaitingOnRestock()`.
+
+**File upstream yang diubah:**
+- `plugins/webkul/inventories/src/Services/MoveReserver.php`: metode publik baru `reserveWaitingOnRestock(Collection $productLocationPairs)`. Isinya query "move make-to-stock yang menunggu produk X di lokasi Y" yang dipindah dari `MoveCompleter`, lalu me-reserve move tersebut.
+- `plugins/webkul/inventories/src/Services/MoveCompleter.php`: `reserveWaitingOnRestock()` sekarang memanggil metode di `MoveReserver` (perilaku Receipt tidak berubah). Import `ProcureMethod` dan `ReservationMethod` dihapus karena tidak dipakai lagi.
+- `plugins/webkul/inventories/src/Models/ProductQuantity.php`: di akhir `applyCountedDifference()`, kalau stok **bertambah** di lokasi **internal**, panggil `MoveReserver::reserveWaitingOnRestock()` untuk produk dan lokasi itu. Ini mencakup **Update Quantity** dan edit On Hand di halaman Quantities. Setelah move ter-reserve, `MoveObserver` membuat Work Order jadi Ready.
+
+**Test regresi yang ditambahkan** di `plugins/webkul/manufacturing/tests/Feature/Workflows/ManufacturingOrderTest.php`:
+- *"readies the work order when the missing components are added through a stock quantity update"*: meniru Update Quantity. Test ini **gagal sebelum perbaikan** (move tetap `partially_assigned`) dan lulus sesudahnya.
+- *"readies the work order when its components are reserved from inventory without checking availability"*: jalur `MoveObserver`.
+- *"readies the work order on confirmation even when the draft component moves were already loaded"*: `unsetRelation` di hook `updated`.
+- *"keeps the work order waiting until every component is reserved"*: Work Order baru Ready setelah **semua** komponen ter-reserve.
+
+Pengecekan balik: kalau `syncWorkOrdersAvailability()` di `MoveObserver` dihapus, 2 test gagal. Kalau `unsetRelation('rawMaterialMoves')` di `Order` dihapus, 1 test gagal.
+
+**Cara cek:** kalau test ini gagal setelah update, periksa lokasi-lokasi di atas.
+```
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/ManufacturingOrderTest.php --filter="readies|every component"
 ```
 
 ---
