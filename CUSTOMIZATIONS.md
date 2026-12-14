@@ -84,6 +84,27 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/
 
 ---
 
+## Hapus MO: pesan jelas, bukan error Laravel
+
+**Masalah:** aksi **Delete** di daftar Manufacturing Orders tetap muncul untuk MO yang sudah Confirmed/Done/Cancelled. Kalau diklik, database menolak (foreign key `manufacturing_work_orders.manufacturing_order_id` bersifat `restrictOnDelete`), dan yang tampil halaman error SQL Laravel.
+
+**File upstream yang diubah:**
+- `plugins/webkul/manufacturing/src/Models/Order.php`: metode baru `isDeletable()`, `true` hanya untuk MO **Draft**.
+- `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Tables/ManufacturingOrdersTable.php`:
+  - **Delete per baris:** untuk MO bukan Draft, modal konfirmasi diganti pesan *"Manufacturing order cannot be deleted. … Cancel it instead."*, tanpa tombol Delete (hanya **Close**). Untuk MO Draft, modal dan perilakunya tetap seperti bawaan.
+  - **Pengaman tambahan:** kalau penghapusan tetap gagal karena data terkait (`QueryException`), muncul notifikasi merah, bukan error Laravel.
+  - **Delete massal:** hanya MO Draft yang dihapus. MO lain dilewati, dan jumlahnya dilaporkan di notifikasi.
+- `plugins/webkul/manufacturing/resources/lang/en/filament/clusters/operations/resources/manufacturing-order.php`: teks pesan baru (`table.actions.delete.not-deletable.*`, `table.actions.delete.failed.*`, `table.bulk-actions.delete.not-deletable`, `table.bulk-actions.delete.failed`).
+
+**File test baru:** `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderDeleteTest.php` (5 test). Dengan tabel versi upstream, 3 di antaranya gagal.
+
+**Cara cek:**
+```
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderDeleteTest.php
+```
+
+---
+
 ## Infrastruktur test: `TEST_REUSE_DB`
 
 **Masalah:** test bawaan selalu menjalankan `migrate:fresh` + `erp:install`. Ini pernah menghapus database pengembangan.

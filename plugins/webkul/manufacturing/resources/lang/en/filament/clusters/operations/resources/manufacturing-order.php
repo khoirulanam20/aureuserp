@@ -123,6 +123,17 @@ return [
                     'title' => 'Manufacturing order deleted',
                     'body'  => 'The manufacturing order has been deleted successfully.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'Manufacturing order cannot be deleted',
+                    'description'  => 'Only draft manufacturing orders can be deleted. This order is :state and already has work orders and stock moves. Cancel it instead.',
+                    'close'        => 'Close',
+                ],
+
+                'failed' => [
+                    'title' => 'Manufacturing order cannot be deleted',
+                    'body'  => 'This manufacturing order is still used by other records. Cancel it instead.',
+                ],
             ],
         ],
 
@@ -132,6 +143,9 @@ return [
                     'title' => 'Manufacturing orders deleted',
                     'body'  => 'The selected manufacturing orders have been deleted successfully.',
                 ],
+
+                'not-deletable' => '{1} :count manufacturing order is not a draft and was not deleted. Cancel it instead.|[2,*] :count manufacturing orders are not drafts and were not deleted. Cancel them instead.',
+                'failed'        => '{1} :count manufacturing order is still used by other records and was not deleted.|[2,*] :count manufacturing orders are still used by other records and were not deleted.',
             ],
         ],
     ],

@@ -542,6 +542,14 @@ class Order extends Model
     }
 
     /**
+     * Only a draft order can be deleted; once confirmed it owns work orders and stock moves and has to be cancelled instead.
+     */
+    public function isDeletable(): bool
+    {
+        return $this->state === ManufacturingOrderState::DRAFT;
+    }
+
+    /**
      * Push the order's reservation state down to its work orders so they can leave the waiting state.
      */
     public function syncWorkOrdersAvailability(): void
