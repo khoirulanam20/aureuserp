@@ -9,6 +9,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\TextSize;
 use Webkul\Field\Filament\Infolists\Components\ProgressStepper as InfolistProgressStepper;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
@@ -120,7 +121,13 @@ class ManufacturingOrderInfolist
                                             ->placeholder('—'),
                                         TextEntry::make('product_uom_qty')
                                             ->hiddenLabel()
-                                            ->numeric(decimalPlaces: 4),
+                                            ->numeric(decimalPlaces: 4)
+                                            ->color(fn (Move $record): ?string => $record->isAwaitingReservation() ? 'warning' : null)
+                                            ->icon(fn (Move $record): ?string => $record->isAwaitingReservation() ? 'heroicon-o-exclamation-triangle' : null)
+                                            ->iconPosition(IconPosition::After)
+                                            ->tooltip(fn (Move $record): ?string => $record->isAwaitingReservation()
+                                                ? ManufacturingOrderForm::notReservedTooltip($record)
+                                                : null),
                                         TextEntry::make('quantity')
                                             ->hiddenLabel()
                                             ->numeric(decimalPlaces: 4)

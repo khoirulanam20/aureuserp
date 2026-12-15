@@ -6,7 +6,6 @@ use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
 use Livewire\Component;
-use Webkul\Inventory\Enums\MoveState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Facades\Manufacturing as ManufacturingFacade;
 use Webkul\Manufacturing\Models\Order;
@@ -44,11 +43,7 @@ class CheckAvailabilityAction extends Action
                     return true;
                 }
 
-                return ! $this->getRecord()->rawMaterialMoves->contains(fn ($move) => in_array($move->state, [
-                    MoveState::WAITING,
-                    MoveState::CONFIRMED,
-                    MoveState::PARTIALLY_ASSIGNED,
-                ]));
+                return ! $this->getRecord()->rawMaterialMoves->contains(fn ($move) => $move->isAwaitingReservation());
             });
     }
 }

@@ -105,6 +105,43 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 
 ---
 
+## Task 56: Check Availability di halaman MO
+
+**Permintaan:** tombol **Check Availability** di header MO, di antara **Confirm** dan **Plan**. Tombol hanya muncul setelah MO dikonfirmasi dan masih ada bahan yang belum teralokasi. Kalau diklik, Work Order yang bahannya lengkap langsung Ready. Terjemahan untuk 5 bahasa. Kekurangan bahan tetap ditandai di tab **Components**, kolom **To Consume**.
+
+**Yang sudah ada di upstream (tidak diubah):**
+- Tombol di header `ViewManufacturingOrder.php` dan `EditManufacturingOrder.php`, urutannya Confirm → Check Availability → Plan.
+- Aksinya `Filament/Clusters/Operations/Actions/CheckAvailabilityAction.php` → `Manufacturing::checkAvailabilityManufacturingOrder()` → `OrderWorkflow::checkAvailability()`: reserve bahan lalu `syncWorkOrdersAvailability()` (Work Order jadi Ready, lihat Task 55).
+- Terjemahan label dan notifikasi tombol untuk en, ar, es, fr, pt_BR di `resources/lang/*/filament/clusters/operations/actions/check-availability.php`.
+
+**Celah yang ditutup:** ikon ⚠ di kolom **To Consume** dulu hanya muncul saat MO **Draft**, dan hanya di halaman Edit. Setelah Confirm, saat tombol Check Availability justru tampil, tanda kekurangannya hilang. Halaman View juga tidak punya tanda sama sekali.
+
+**File upstream yang diubah:**
+- `plugins/webkul/manufacturing/src/Models/Move.php`: metode baru `isAwaitingReservation()`. Nilainya `true` untuk move bahan berstatus waiting/confirmed/partially_assigned yang `quantity`-nya masih di bawah `product_uom_qty`. Aturan ini dipakai bersama oleh tombol dan tanda, jadi keduanya selalu konsisten.
+- `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Actions/CheckAvailabilityAction.php`: `hidden()` memakai `isAwaitingReservation()`.
+- `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` (halaman Edit):
+  - Setelah Confirm, ikon ⚠ juga muncul di To Consume untuk bahan yang belum teralokasi penuh, dengan tooltip *"Not fully reserved: 4 of 10 kg reserved"*.
+  - Perilaku saat Draft tidak berubah.
+  - Helper baru: `notReservedTooltip()` dan `shortageIcon()`.
+- `.../ManufacturingOrderResource/Schemas/ManufacturingOrderInfolist.php` (halaman View): kolom To Consume berwarna kuning dengan ikon ⚠ dan tooltip yang sama.
+- `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/operations/resources/manufacturing-order.php`: key baru `form.tabs.components.columns.to-consume-not-reserved-tooltip`.
+
+**File test baru:** `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCheckAvailabilityTest.php` (15 test). Setiap skenario dijalankan di halaman Edit dan View:
+- Urutan header: Confirm → Check Availability → Plan.
+- Tombol tersembunyi saat MO Draft, dan saat semua bahan sudah ter-reserve.
+- Tombol tampil saat stok kurang, dan tanda ⚠ beserta tooltip-nya ada di To Consume.
+- Setelah restock, tombol diklik: notifikasi muncul, move `assigned`, Work Order **Ready**, lalu tombol dan tanda hilang.
+- Label tombol dan tooltip baru diterjemahkan di 5 bahasa.
+
+Mutation check: kalau tanda di Form dan Infolist dimatikan, 2 test tanda gagal.
+
+**Cara cek:**
+```
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCheckAvailabilityTest.php
+```
+
+---
+
 ## Infrastruktur test: `TEST_REUSE_DB`
 
 **Masalah:** test bawaan selalu menjalankan `migrate:fresh` + `erp:install`. Ini pernah menghapus database pengembangan.
