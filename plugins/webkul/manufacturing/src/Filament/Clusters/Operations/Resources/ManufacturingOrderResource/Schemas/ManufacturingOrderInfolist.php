@@ -15,6 +15,8 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Manufacturing\Models\Move;
 use Webkul\Manufacturing\Models\Order;
+use Webkul\PluginManager\Package;
+use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
 use Webkul\Support\Filament\Infolists\Components\Repeater\TableColumn as InfolistTableColumn;
 
@@ -53,6 +55,18 @@ class ManufacturingOrderInfolist
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.product'))
                                     ->size(TextSize::Large)
                                     ->placeholder('—'),
+                                TextEntry::make('saleOrder.partner.name')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.customer'))
+                                    ->url(fn (Order $record): ?string => $record->sale_order_id
+                                        ? QuotationResource::getUrl('view', ['record' => $record->sale_order_id])
+                                        : null)
+                                    ->color('primary')
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
+                                TextEntry::make('saleOrder.partner.country.name')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.destination-country'))
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 TextEntry::make('quantity')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.quantity'))
                                     ->state(function (Order $record): string {

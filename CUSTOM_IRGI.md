@@ -121,6 +121,219 @@ Kandidat pengembangan berikutnya: tambahkan peringatan yang sama untuk perubahan
 
 ---
 
+## 2. ERP-58 — Customer & Destination Country di Manufacturing Order
+
+**Modul:** Sales → Orders (halaman SO) dan Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-15
+
+### 2.1 Latar belakang
+
+Bagian produksi yang membuka MO perlu tahu barang itu **untuk customer siapa** dan **dikirim ke negara mana**, misalnya untuk label, packing ekspor, dan prioritas. Sebelumnya MO tidak menyimpan asal pesanannya.
+
+### 2.2 Masalah
+
+- MO tidak punya relasi ke Sales Order (SO).
+- **Tidak ada alur SO → MO.** `runManufactureRules()` di `inventories/src/Services/ProcurementRunner.php` kosong, dan route/rule *Manufacture* belum pernah dibuat. Jadi konfirmasi SO tidak pernah menghasilkan MO, dan semua MO dibuat manual.
+
+### 2.3 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Siapa yang memicu produksi | **PPIC**, lewat tombol di halaman SO (bukan otomatis saat SO dikonfirmasi) |
+| Satu SO berisi beberapa produk | **Satu MO per produk**. Baris dengan produk yang sama digabung |
+| Sumber negara | Negara **alamat utama customer** (`partners_partners.country_id`), bukan delivery address |
+| Negara customer diubah setelah MO dibuat | MO **ikut berubah**. Negara tidak disalin (tidak ada snapshot) |
+
+### 2.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Halaman SO yang sudah dikonfirmasi | Tidak ada cara membuat MO dari SO | Tombol **Create Manufacturing Orders** |
+| Klik tombol | — | MO **Draft** dibuat untuk tiap produk yang punya BoM dan belum punya MO dari SO ini |
+| Klik tombol lagi | — | Tidak ada MO ganda. Hanya produk yang baru ditambah yang dibuatkan MO |
+| Produk tanpa BoM | — | Dilewati dan disebutkan di notifikasi |
+| Bagian **General** MO (di bawah Product) | — | **Customer** (bisa diklik ke Quotation) dan **Destination Country**, hanya-baca |
+| MO dibuat manual dari menu Manufacturing | — | Customer & Destination Country kosong (`—`) |
+| Quotation (belum dikonfirmasi) | — | Tombol tidak tampil |
+
+MO yang dibuat dari SO:
+- **Origin** diisi nomor SO.
+- **Operation type** diambil dari BoM. Kalau BoM tidak menentukannya, dipakai tipe Manufacturing milik **warehouse SO**.
+- Komponen dan Work Order diisi dari BoM.
+
+### 2.5 Cara kerja (teknis)
+
+1. **Kolom `manufacturing_orders.sale_order_id`.** Kolom ini selalu dibuat. FK ke `sales_orders` (`nullOnDelete`) hanya ditambahkan kalau tabel sales sudah ada. Alasannya, manufacturing tidak bergantung pada sales: kalau Manufacturing dipasang lebih dulu, kolomnya tetap ada sehingga fitur tetap jalan.
+2. **Relasi** `Order::saleOrder()`. Customer dibaca dari `saleOrder.partner`, negara dari `saleOrder.partner.country`. Tidak ada kolom tambahan.
+3. **`Webkul\Manufacturing\Services\SaleOrderManufacturer::createFor()`** mengelompokkan baris SO per produk, melewati produk yang sudah punya MO (selain Cancel) untuk SO ini, lalu membuat MO dengan pola yang sama seperti `ManufacturingHelper::order()` (finished move, raw moves dari BoM, work order dari operasi BoM). Semuanya berjalan dalam satu transaksi.
+4. **Pemilihan BoM default** dipindah dari form ke `BillOfMaterial::defaultIdFor()`, supaya form MO dan service memakai logika yang sama.
+5. **`CreateManufacturingOrdersAction`** (plugin sales) tampil hanya jika plugin manufacturing terpasang dan SO berstatus Sales Order. Halaman Order mewarisi halaman Quotation, jadi tombol juga tampil di sana.
+
+### 2.6 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_15_000001_add_sale_order_id_to_manufacturing_orders_table.php` | **Baru**: kolom `sale_order_id` |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/src/Models/Order.php` | `sale_order_id` di fillable + relasi `saleOrder()` |
+| 4 | `plugins/webkul/manufacturing/src/Models/BillOfMaterial.php` | `defaultIdFor()` (dipindah dari form) |
+| 5 | `plugins/webkul/manufacturing/src/Services/SaleOrderManufacturer.php` | **Baru**: pembuat MO dari SO |
+| 6 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Field Customer & Destination Country di halaman Create/Edit, pakai `defaultIdFor()` |
+| 6b | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderInfolist.php` | Field Customer & Destination Country di halaman **View** (halaman yang terbuka saat baris MO diklik) |
+| 7 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/operations/resources/manufacturing-order.php` | Key `form.sections.general.fields.{customer,destination-country}` dan `infolist.sections.general.entries.{customer,destination-country}` |
+| 8 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Actions/CreateManufacturingOrdersAction.php` | **Baru**: tombol di SO |
+| 9 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Pages/{View,Edit}Quotation.php` | Daftarkan tombol |
+| 10 | `plugins/webkul/sales/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/orders/resources/quotation/actions/create-manufacturing-orders.php` | **Baru**: label & notifikasi |
+| 11 | `plugins/webkul/manufacturing/tests/Feature/Filament/SaleOrderManufacturingTest.php` | **Baru**: 9 test (7 skenario; tampilan dicek di halaman View dan Edit) |
+
+### 2.7 Pengujian otomatis
+
+Jalankan dengan database test terpisah (lihat peringatan di 1.7).
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/SaleOrderManufacturingTest.php
+```
+
+Hasil terakhir: **9 passed**. Regresi: semua test `manufacturing/tests/Feature/Filament` (**13 passed**), `sales/.../QuotationResourceTest.php`, dan `OrderResourceTest.php` lolos (**42 passed**), begitu juga `ManufacturingOrderTest` + `OneStepManufacturingOrderTest`. Diuji dengan dua urutan install plugin (Sales dulu dan Manufacturing dulu).
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | SO dengan Meja (3 + 2) dan Kursi (4) | 2 MO Draft, Meja qty 5, origin = nomor SO, komponen terisi |
+| 2 | Service dijalankan dua kali | Tidak ada MO ganda |
+| 3 | Produk tanpa BoM | Dilewati dan dilaporkan |
+| 4 | Buka MO dari SO (halaman View dan Edit), lalu negara customer diubah | Customer & negara tampil, negara ikut berubah |
+| 5 | MO manual | Customer kosong |
+| 6 | Klik tombol di halaman SO | MO terbuat dan notifikasi muncul |
+| 7 | Quotation (belum dikonfirmasi) | Tombol tersembunyi |
+
+### 2.8 Pengujian manual
+
+Bagian ini ditulis supaya bisa diikuti siapa pun di tim tanpa membaca kode. Setiap skenario berisi **langkah** dan **hasil yang diharapkan**. Tandai ✅/❌ pada tabel checklist di akhir.
+
+Istilah singkat:
+- **Quotation**: penawaran ke customer (belum jadi pesanan).
+- **Sales Order (SO)**: quotation yang sudah di-**Confirm** dan menjadi pesanan.
+- **Manufacturing Order (MO)**: perintah produksi.
+- **Bill of Material (BoM)**: resep produksi (bahan + langkah kerja).
+
+#### A. Persiapan (sekali saja)
+
+| No | Langkah | Cara cek |
+|---|---|---|
+| A1 | Di terminal proyek, jalankan `php artisan migrate`. | Muncul `DONE` untuk migrasi `add_sale_order_id_to_manufacturing_orders_table`, atau "Nothing to migrate" kalau sudah pernah dijalankan. |
+| A2 | Login ke `/admin` sebagai admin. | Dashboard terbuka. |
+| A3 | Buka menu **Plugins**. Pastikan **Sales**, **Inventory**, dan **Manufacturing** berstatus terpasang. | Ketiganya tampil sebagai *installed*. |
+| A4 | Buka **Contacts**, lalu cari `Tanaka Furniture`. Kalau belum ada, klik **New**, isi **Name** `Tanaka Furniture`, pilih tipe **Company**, isi **Country** `Japan`, lalu **Save**. | Kontak tersimpan dan kolom Country berisi **Japan**. |
+| A5 | Pastikan ada produk jadi bertipe **Goods** dengan BoM. Di dev lokal sudah ada **Meja (produk jadi)** dengan BoM *Kayu × 2* dan *Paku × 5*. Kalau belum ada, ikuti persiapan di 1.8. | Buka **Manufacturing → Products → Bills of Materials**. Ada BoM untuk produk tersebut. |
+| A6 | (Opsional, untuk skenario C) Siapkan produk Goods **tanpa BoM**, misalnya `Taplak Meja`. | Produk tidak muncul di daftar Bills of Materials. |
+
+> Catatan: MO dari SO memakai BoM **default** produk, yaitu yang pertama ditemukan. Untuk Meja di dev lokal, BoM itu adalah *Kayu × 2*.
+
+#### B. Tombol belum muncul di Quotation
+
+1. Buka **Sales → Orders → Quotations**, lalu klik **New**.
+2. Di bagian **General**, isi **Customer** dengan `Tanaka Furniture`.
+3. Di tab **Order Line → Products**, klik **Add Product**. Pilih **Meja (produk jadi)** dan isi **Quantity** `5`.
+4. (Opsional, skenario C) Klik **Add Product** lagi, lalu tambah baris `Taplak Meja` (produk tanpa BoM) dengan **Quantity** `1`.
+
+   > Satu produk hanya bisa dipilih **sekali** per quotation, karena produk yang sudah dipakai di baris lain tidak bisa dipilih lagi. Penggabungan qty per produk tetap ada di sistem, tetapi hanya teruji lewat test otomatis.
+5. Periksa tab **Other Information → Shipping → Warehouse**. Biarkan terisi warehouse default.
+6. Klik **Save**.
+
+**Hasil yang diharapkan**
+- Quotation tersimpan dengan nomor seperti `SO/00001`. **Catat nomor ini.**
+- Di tombol kanan atas **tidak ada** tombol **Create Manufacturing Orders**, karena dokumen masih Quotation.
+
+#### C. Membuat MO dari SO
+
+1. Di halaman quotation tadi, klik **Confirm**.
+2. Muncul notifikasi *Quotation confirmed*. Status berubah menjadi **Sales Order**.
+3. Sekarang muncul tombol **Create Manufacturing Orders** di kanan atas. Klik tombol itu.
+4. Muncul dialog konfirmasi: *"A draft manufacturing order will be created for each product that has a bill of material and no manufacturing order yet."* Klik **Confirm**.
+
+**Hasil yang diharapkan**
+- Notifikasi hijau: **"1 manufacturing order(s) created"**. Satu MO untuk Meja.
+- Kalau baris `Taplak Meja` ditambahkan: di bawah judul notifikasi tertulis **"Skipped (no bill of material): Taplak Meja"**.
+
+> Confirm SO juga membuat dokumen **Delivery** di Inventory. Itu perilaku bawaan dan tidak terkait fitur ini.
+
+#### D. Memeriksa isi MO
+
+1. Buka **Manufacturing → Operations → Manufacturing Orders**.
+2. Cari baris yang kolom **Source**-nya berisi nomor SO dari langkah B (misalnya `SO/00001`). Klik barisnya: halaman **View** MO terbuka.
+3. Field yang sama juga harus tampil di halaman **Edit** (tombol **Edit** di kanan atas).
+
+**Hasil yang diharapkan**
+
+| Bagian | Field | Nilai |
+|---|---|---|
+| Atas | Status | **Draft** |
+| General | Product | Meja (produk jadi) |
+| General | **Customer** | **Tanaka Furniture**, tampil sebagai link berwarna |
+| General | **Destination Country** | **Japan** |
+| General | Quantity | **5** |
+| General | Bill of Material | BoM default Meja |
+| Tab Components | Bahan | Sesuai BoM. Untuk resep *Kayu × 2*: **Kayu 10** (2 × 5) |
+| Tab Work Orders | Langkah kerja | Sesuai operasi BoM (boleh kosong kalau BoM tidak punya operasi) |
+| Tab Miscellaneous | Source | Nomor SO |
+
+Customer dan Destination Country **tidak bisa diedit** di MO, karena keduanya hanya menampilkan data dari SO.
+
+#### E. Link Customer ke Quotation asal
+
+1. Di MO tadi, klik tulisan **Tanaka Furniture** di field Customer.
+
+**Hasil yang diharapkan:** halaman Sales Order asal (nomor dari langkah B) terbuka dalam mode view.
+
+#### F. Tidak ada MO ganda
+
+1. Kembali ke SO dari langkah B.
+2. Klik **Create Manufacturing Orders** lagi, lalu **Confirm**.
+
+**Hasil yang diharapkan**
+- Notifikasi kuning: **"No manufacturing order created"**.
+- Di daftar Manufacturing Orders tetap hanya **satu** MO dengan Source nomor SO tersebut.
+
+> Kalau MO itu di-**Cancel**, tombol akan membuatkan MO baru untuk produk tersebut. Ini disengaja.
+
+#### G. Negara ikut data customer terbaru
+
+1. Buka **Contacts → Tanaka Furniture**, ubah **Country** menjadi `Singapore`, lalu **Save**.
+2. Buka lagi MO dari langkah D (refresh halaman).
+
+**Hasil yang diharapkan:** **Destination Country** berubah menjadi **Singapore**. Setelah selesai, kembalikan Country ke `Japan`.
+
+#### H. MO manual tetap kosong
+
+1. Buka **Manufacturing → Operations → Manufacturing Orders → New**.
+2. Pilih Product **Meja (produk jadi)**, lalu **Save**.
+
+**Hasil yang diharapkan:** di bagian General, **Customer** dan **Destination Country** tampil **—**. Source juga kosong.
+
+#### I. Checklist
+
+| No | Skenario | Hasil yang diharapkan | ✅/❌ | Catatan |
+|---|---|---|---|---|
+| B | Quotation belum di-confirm | Tombol tidak tampil | | |
+| C | Klik Create Manufacturing Orders | "1 manufacturing order(s) created", produk tanpa BoM disebut | | |
+| D | Isi MO | Draft, Customer Tanaka Furniture, Country Japan, Qty 5, komponen sesuai BoM | | |
+| E | Klik Customer | Membuka SO asal | | |
+| F | Klik tombol kedua kali | "No manufacturing order created", tidak ada duplikat | | |
+| G | Ganti negara customer | Country di MO ikut berubah | | |
+| H | MO manual | Customer & Country "—" | | |
+
+Kalau ada hasil yang tidak sesuai, catat nomor SO/MO, screenshot halaman, dan langkah terakhir yang dilakukan.
+
+### 2.9 Batasan / di luar cakupan
+
+- MO **tidak** dibuat otomatis saat SO dikonfirmasi (route/rule Manufacture + `runManufactureRules` belum ada).
+- Delivery SO **tidak** menunggu MO selesai. Keduanya belum terhubung secara stok.
+- Mengubah qty di SO setelah MO dibuat **tidak** memperbarui MO.
+- Kalau Sales dipasang **setelah** Manufacturing, kolom `sale_order_id` tidak punya FK, sehingga SO yang dihapus meninggalkan id lama di MO. Fitur tetap berjalan.
+- Customer/Country belum tampil di tabel list MO.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

@@ -12,6 +12,8 @@ return [
                 'title'  => 'General',
                 'fields' => [
                     'product'                => 'Product',
+                    'customer'               => 'Customer',
+                    'destination-country'    => 'Destination Country',
                     'quantity'               => 'Quantity',
                     'uom'                    => 'UoM',
                     'bill-of-material'       => 'Bill of Material',
@@ -147,6 +149,8 @@ return [
                 'title'   => 'General',
                 'entries' => [
                     'product'                  => 'Product',
+                    'customer'                 => 'Customer',
+                    'destination-country'      => 'Destination Country',
                     'scheduled-date'           => 'Scheduled Date',
                     'responsible'              => 'Responsible',
                     'quantity'                 => 'Quantity',

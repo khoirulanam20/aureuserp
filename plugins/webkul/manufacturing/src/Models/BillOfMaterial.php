@@ -140,6 +140,18 @@ class BillOfMaterial extends Model
             ->values();
     }
 
+    public static function defaultIdFor(Product $product, ?int $companyId = null): ?int
+    {
+        $companyId ??= current_company_id();
+
+        return static::query()
+            ->withTrashed()
+            ->whereIn('product_id', array_filter([$product->id, $product->parent_id]))
+            ->where(fn ($query) => $query->whereNull('company_id')->orWhere('company_id', $companyId))
+            ->orderByDesc('product_id')
+            ->value('id');
+    }
+
     public function getQuantityMultiplier(float $quantity): float
     {
         $baseQuantity = (float) ($this->quantity ?? 1);

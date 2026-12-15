@@ -40,7 +40,9 @@ use Webkul\Manufacturing\Models\Operation;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Models\Product;
 use Webkul\Manufacturing\Models\WorkOrder;
+use Webkul\PluginManager\Package;
 use Webkul\Product\Enums\ProductType;
+use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn as RepeaterTableColumn;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
@@ -159,7 +161,7 @@ class ManufacturingOrderForm
 
                                         $set('company_id', $product->company_id ?? current_company_id());
 
-                                        $billOfMaterialId = static::getDefaultBillOfMaterialId($product);
+                                        $billOfMaterialId = BillOfMaterial::defaultIdFor($product);
 
                                         if (! $billOfMaterialId) {
                                             $set('bill_of_material_id', null);
@@ -182,6 +184,20 @@ class ManufacturingOrderForm
                                         );
                                     })
                                     ->required(),
+                                TextEntry::make('sale_order_customer')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.customer'))
+                                    ->state(fn (?Order $record): ?string => $record?->saleOrder?->partner?->name)
+                                    ->url(fn (?Order $record): ?string => $record?->sale_order_id
+                                        ? QuotationResource::getUrl('view', ['record' => $record->sale_order_id])
+                                        : null)
+                                    ->color(fn (?Order $record): ?string => $record?->sale_order_id ? 'primary' : null)
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
+                                TextEntry::make('sale_order_destination_country')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.destination-country'))
+                                    ->state(fn (?Order $record): ?string => $record?->saleOrder?->partner?->country?->name)
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 static::getQuantityUomField(),
                                 Select::make('bill_of_material_id')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.bill-of-material'))
@@ -434,18 +450,6 @@ class ManufacturingOrderForm
                 Hidden::make('destination_location_id'),
             ])
             ->columns(1);
-    }
-
-    private static function getDefaultBillOfMaterialId(Product $product): ?int
-    {
-        $productIds = array_filter([$product->id, $product->parent_id]);
-
-        return BillOfMaterial::query()
-            ->withTrashed()
-            ->whereIn('product_id', $productIds)
-            ->where(fn ($query) => $query->whereNull('company_id')->orWhere('company_id', current_company_id()))
-            ->orderByDesc('product_id')
-            ->value('id');
     }
 
     private static function applyBillOfMaterialDefaults(

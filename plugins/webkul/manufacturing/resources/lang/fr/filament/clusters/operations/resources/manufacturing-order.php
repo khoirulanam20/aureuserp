@@ -12,6 +12,8 @@ return [
                 'title'  => 'Général',
                 'fields' => [
                     'product'                => 'Produit',
+                    'customer'               => 'Client',
+                    'destination-country'    => 'Pays de destination',
                     'quantity'               => 'Quantité',
                     'uom'                    => 'UDM',
                     'bill-of-material'       => 'Nomenclature',
@@ -147,6 +149,8 @@ return [
                 'title'   => 'Général',
                 'entries' => [
                     'product'                  => 'Produit',
+                    'customer'                 => 'Client',
+                    'destination-country'      => 'Pays de destination',
                     'scheduled-date'           => 'Date planifiée',
                     'responsible'              => 'Responsable',
                     'quantity'                 => 'Quantité',

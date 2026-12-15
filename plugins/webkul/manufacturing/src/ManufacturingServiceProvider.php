@@ -89,6 +89,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                 '2026_04_02_000003_alter_inventories_moves_table',
                 '2026_04_02_000004_alter_inventories_move_lines_table',
                 '2026_08_03_130000_seed_manufacturing_sequences',
+                '2026_12_15_000001_add_sale_order_id_to_manufacturing_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
