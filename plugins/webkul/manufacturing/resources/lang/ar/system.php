@@ -26,6 +26,10 @@ return [
         'impossible-to-plan'         => 'يستحيل تخطيط أمر العمل. يرجى التحقق من توافر مراكز العمل.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'لم يتم العثور على قائمة مواد لتصنيع :product. أنشئ واحدة أو أزل مسار التصنيع من المنتج.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'لا يمكنك تعيين :product كمنتج نهائي وفي المنتجات الثانوية في نفس الوقت',
         'missing-lot-serial-number'                => 'يجب توفير رقم الدُفعة/التسلسل للمنتجات و"استهلاكها": :missing_products',

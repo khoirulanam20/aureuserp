@@ -312,11 +312,12 @@ return [
             'general' => [
                 'title'   => 'عام',
                 'entries' => [
-                    'sale-order'     => 'أمر البيع',
-                    'customer'       => 'العميل',
-                    'expiration'     => 'تاريخ الانتهاء',
-                    'quotation-date' => 'تاريخ عرض السعر',
-                    'payment-term'   => 'شروط الدفع',
+                    'sale-order'           => 'أمر البيع',
+                    'customer'             => 'العميل',
+                    'expiration'           => 'تاريخ الانتهاء',
+                    'quotation-date'       => 'تاريخ عرض السعر',
+                    'payment-term'         => 'شروط الدفع',
+                    'manufacturing-orders' => 'أوامر التصنيع',
                 ],
             ],
         ],

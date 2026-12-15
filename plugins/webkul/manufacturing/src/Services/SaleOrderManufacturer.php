@@ -79,11 +79,34 @@ class SaleOrderManufacturer
             ? OperationType::withoutGlobalScope(CompanyScope::class)->withTrashed()->find($operationTypeId)
             : OperationType::query()->withTrashed()->where('type', 'manufacture')->where('company_id', $companyId)->first();
 
+        return $this->createManufacturingOrder($product, $billOfMaterial, $quantity, $operationType, [
+            'origin'        => $saleOrder->name,
+            'sale_order_id' => $saleOrder->id,
+            'company_id'    => $companyId,
+        ]);
+    }
+
+    /**
+     * Create a draft manufacturing order with its finished move, component moves
+     * and work orders taken from the bill of material.
+     *
+     * The finished move is chained to the given destination moves, so a delivery
+     * waiting for this production becomes available once the order is done.
+     *
+     * @param  array<string, mixed>  $attributes
+     * @param  Collection<int, \Webkul\Inventory\Models\Move>|null  $destinationMoves
+     */
+    public function createManufacturingOrder(
+        Product $product,
+        BillOfMaterial $billOfMaterial,
+        float $quantity,
+        ?OperationType $operationType,
+        array $attributes = [],
+        ?Collection $destinationMoves = null,
+    ): Order {
         $order = Order::create([
             'state'                   => ManufacturingOrderState::DRAFT,
             'consumption'             => $billOfMaterial->consumption ?? BillOfMaterialConsumption::FLEXIBLE,
-            'origin'                  => $saleOrder->name,
-            'sale_order_id'           => $saleOrder->id,
             'product_id'              => $product->id,
             'uom_id'                  => $product->uom_id,
             'bill_of_material_id'     => $billOfMaterial->id,
@@ -92,10 +115,23 @@ class SaleOrderManufacturer
             'operation_type_id'       => $operationType?->id,
             'source_location_id'      => $operationType?->source_location_id,
             'destination_location_id' => $operationType?->destination_location_id,
-            'company_id'              => $companyId,
+            'company_id'              => $billOfMaterial->company_id,
+            ...$attributes,
         ]);
 
         $order->refresh()->computeFinishedMoves();
+
+        if ($destinationMoves?->isNotEmpty()) {
+            $destinationMoveIds = $destinationMoves->pluck('id')->all();
+
+            Move::query()->whereIn('id', $destinationMoveIds)->update(['created_order_id' => $order->id]);
+
+            $order->finishedMoves()
+                ->where('product_id', $product->id)
+                ->first()
+                ?->moveDestinations()
+                ->syncWithoutDetaching($destinationMoveIds);
+        }
 
         foreach ($order->getMovesRawValues() as $values) {
             Move::create($values);

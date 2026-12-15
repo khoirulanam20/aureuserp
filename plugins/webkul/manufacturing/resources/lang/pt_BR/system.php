@@ -26,6 +26,10 @@ return [
         'impossible-to-plan'         => 'Impossível planejar a ordem de trabalho. Verifique as disponibilidades do centro de trabalho.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'Nenhuma lista de materiais encontrada para fabricar :product. Crie uma ou remova a rota Fabricar do produto.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'Você não pode ter :product como produto acabado e nos subprodutos',
         'missing-lot-serial-number'                => 'Você precisa fornecer Número de lote/série para os produtos e "consumi-los": :missing_products',

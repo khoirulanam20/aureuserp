@@ -26,6 +26,10 @@ return [
         'impossible-to-plan'         => 'Impossible to plan the work order. Please check the work center availabilities.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'No bill of material found to manufacture :product. Create one, or remove the Manufacture route from the product.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'You cannot have :product as the finished product and in the Byproducts',
         'missing-lot-serial-number'                => 'You need to supply Lot/Serial Number for products and "consume" them: :missing_products',
