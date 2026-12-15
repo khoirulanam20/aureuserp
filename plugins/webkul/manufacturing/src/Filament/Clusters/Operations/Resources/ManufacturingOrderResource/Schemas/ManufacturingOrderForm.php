@@ -212,13 +212,46 @@ class ManufacturingOrderForm
                                     ->wrapOptionLabels(false)
                                     ->live()
                                     ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
-                                    ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
-                                        $product = Product::query()->withTrashed()->find($get('product_id'));
+                                    ->registerActions([
+                                        Action::make('confirmBillOfMaterialChange')
+                                            ->requiresConfirmation()
+                                            ->color('warning')
+                                            ->modalIcon('heroicon-o-exclamation-triangle')
+                                            ->modalIconColor('warning')
+                                            ->modalHeading(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.heading'))
+                                            ->modalDescription(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.description'))
+                                            ->modalSubmitActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.submit'))
+                                            ->action(function (array $arguments, Set $set, Get $get): void {
+                                                $set('bill_of_material_id', $arguments['bill_of_material_id'] ?? null);
+
+                                                static::applyBillOfMaterialDefaults(
+                                                    $set,
+                                                    BillOfMaterial::query()->withTrashed()->find($arguments['bill_of_material_id'] ?? null),
+                                                    Product::query()->withTrashed()->find($get('product_id')),
+                                                    (float) ($get('quantity') ?: 1),
+                                                    $get('uom_id'),
+                                                );
+                                            }),
+                                    ])
+                                    ->afterStateUpdated(function (Select $component, Set $set, Get $get, ?string $state, mixed $old): void {
+                                        $hasFilledLines = filled($get('rawMaterialMoves')) || filled($get('workOrders'));
+
+                                        if (filled($old) && (string) $old !== (string) $state && $hasFilledLines) {
+                                            $set('bill_of_material_id', $old);
+
+                                            $component->getLivewire()->mountAction(
+                                                'confirmBillOfMaterialChange',
+                                                ['bill_of_material_id' => $state],
+                                                ['schemaComponent' => $component->getKey()],
+                                            );
+
+                                            return;
+                                        }
 
                                         static::applyBillOfMaterialDefaults(
                                             $set,
                                             BillOfMaterial::query()->withTrashed()->find($state),
-                                            $product,
+                                            Product::query()->withTrashed()->find($get('product_id')),
                                             (float) ($get('quantity') ?: 1),
                                             $get('uom_id'),
                                         );

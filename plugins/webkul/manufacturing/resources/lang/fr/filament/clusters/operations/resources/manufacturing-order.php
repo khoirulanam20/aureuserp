@@ -22,6 +22,11 @@ return [
                     'to-produce-placeholder' => 'Aperçu de l\'image',
                     'uom-placeholder'        => 'UDM',
                 ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Changer la nomenclature ?',
+                    'description' => 'Les composants et ordres de travail que vous avez modifiés seront remplacés par ceux de la nouvelle nomenclature.',
+                    'submit'      => 'Continuer',
+                ],
             ],
         ],
         'tabs' => [

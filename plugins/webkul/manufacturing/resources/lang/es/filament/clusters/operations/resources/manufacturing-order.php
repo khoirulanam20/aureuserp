@@ -22,6 +22,11 @@ return [
                     'to-produce-placeholder' => 'Vista previa de imagen',
                     'uom-placeholder'        => 'UoM',
                 ],
+                'bill-of-material-change' => [
+                    'heading'     => '¿Cambiar la lista de materiales?',
+                    'description' => 'Los componentes y órdenes de trabajo que ha editado se volverán a rellenar desde la nueva lista de materiales.',
+                    'submit'      => 'Continuar',
+                ],
             ],
         ],
         'tabs' => [

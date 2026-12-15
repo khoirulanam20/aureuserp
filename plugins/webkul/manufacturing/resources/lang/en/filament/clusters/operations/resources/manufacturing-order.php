@@ -22,6 +22,11 @@ return [
                     'to-produce-placeholder' => 'Image preview',
                     'uom-placeholder'        => 'UoM',
                 ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Change Bill of Material?',
+                    'description' => 'Components and Work Orders you have edited will be refilled from the new Bill of Material.',
+                    'submit'      => 'Continue',
+                ],
             ],
         ],
         'tabs' => [

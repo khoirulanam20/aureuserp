@@ -22,6 +22,11 @@ return [
                     'to-produce-placeholder' => 'Pré-visualização da imagem',
                     'uom-placeholder'        => 'Unidade de medida',
                 ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Alterar a lista de materiais?',
+                    'description' => 'Os componentes e ordens de trabalho que você editou serão preenchidos novamente a partir da nova lista de materiais.',
+                    'submit'      => 'Continuar',
+                ],
             ],
         ],
         'tabs' => [

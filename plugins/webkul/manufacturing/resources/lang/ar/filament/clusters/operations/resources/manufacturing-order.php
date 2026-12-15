@@ -22,6 +22,11 @@ return [
                     'to-produce-placeholder' => 'معاينة الصورة',
                     'uom-placeholder'        => 'وحدة القياس',
                 ],
+                'bill-of-material-change' => [
+                    'heading'     => 'تغيير قائمة المواد؟',
+                    'description' => 'سيتم إعادة تعبئة المكونات وأوامر العمل التي قمت بتعديلها من قائمة المواد الجديدة.',
+                    'submit'      => 'متابعة',
+                ],
             ],
         ],
         'tabs' => [
