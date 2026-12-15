@@ -123,6 +123,17 @@ return [
                     'title' => 'Ordem de produção excluída',
                     'body'  => 'A ordem de produção foi excluída com sucesso.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'Não é possível excluir a ordem de produção',
+                    'description'  => 'Somente ordens de produção em rascunho podem ser excluídas. Esta ordem está no estado :state e já possui ordens de trabalho e movimentações de estoque. Cancele-a em vez disso.',
+                    'close'        => 'Fechar',
+                ],
+
+                'failed' => [
+                    'title' => 'Não é possível excluir a ordem de produção',
+                    'body'  => 'Esta ordem de produção ainda é usada por outros registros. Cancele-a em vez disso.',
+                ],
             ],
         ],
 
@@ -132,6 +143,9 @@ return [
                     'title' => 'Ordens de produção excluídas',
                     'body'  => 'As ordens de produção selecionadas foram excluídas com sucesso.',
                 ],
+
+                'not-deletable' => '{1} :count ordem de produção não é um rascunho e não foi excluída. Cancele-a em vez disso.|[2,*] :count ordens de produção não são rascunhos e não foram excluídas. Cancele-as em vez disso.',
+                'failed'        => '{1} :count ordem de produção ainda é usada por outros registros e não foi excluída.|[2,*] :count ordens de produção ainda são usadas por outros registros e não foram excluídas.',
             ],
         ],
     ],
