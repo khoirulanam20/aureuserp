@@ -9,6 +9,7 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrd
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\WorkOrderResource\Pages\ListWorkOrders;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Services\LotNumberService;
+use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 
@@ -38,6 +39,10 @@ beforeEach(function () {
         'update_manufacturing_order',
         'view_any_manufacturing_work::order',
     ]);
+
+    $operationSettings = settings(OperationSettings::class);
+    $operationSettings->enable_work_orders = true;
+    $operationSettings->save();
 
     $this->warehouse = InventoryHelper::warehouse();
 });
