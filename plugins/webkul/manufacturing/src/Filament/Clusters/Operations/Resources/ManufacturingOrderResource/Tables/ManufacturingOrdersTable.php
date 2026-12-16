@@ -13,6 +13,7 @@ use Filament\Tables\Grouping\Group as TableGroup;
 use Filament\Tables\Table;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Manufacturing\Models\Order;
 
@@ -139,7 +140,7 @@ class ManufacturingOrdersTable
                         }
 
                         try {
-                            $record->delete();
+                            DB::transaction(fn (): ?bool => $record->delete());
                         } catch (QueryException) {
                             Notification::make()
                                 ->danger()
@@ -175,7 +176,7 @@ class ManufacturingOrdersTable
                                     }
 
                                     try {
-                                        $record->delete();
+                                        DB::transaction(fn (): ?bool => $record->delete());
                                     } catch (QueryException) {
                                         $action->reportBulkProcessingFailure(
                                             'failed',
