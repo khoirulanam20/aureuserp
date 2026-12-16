@@ -798,6 +798,8 @@ class ManufacturingOrderForm
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.work-center')),
                 RepeaterTableColumn::make('rendered_display_product')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.product')),
+                RepeaterTableColumn::make('rendered_display_lot_serial')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.lot-serial')),
                 RepeaterTableColumn::make('rendered_display_quantity_remaining')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.quantity-remaining'))
                     ->visible(fn () => $record && ! in_array($record->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])),
@@ -874,6 +876,22 @@ class ManufacturingOrderForm
                         }
 
                         return (string) ($get('display_product') ?: '—');
+                    }),
+                TextEntry::make('rendered_display_lot_serial')
+                    ->hiddenLabel()
+                    ->state(function (Get $get): string {
+                        $workOrderId = $get('id');
+
+                        if (! $workOrderId) {
+                            return '—';
+                        }
+
+                        return WorkOrder::query()
+                            ->with('manufacturingOrder.producingLot')
+                            ->find($workOrderId)
+                            ?->manufacturingOrder
+                            ?->producingLot
+                            ?->name ?? '—';
                     }),
                 TextEntry::make('rendered_display_quantity_remaining')
                     ->hiddenLabel()

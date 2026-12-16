@@ -31,6 +31,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderReservationState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkOrderProductionAvailability;
 use Webkul\Manufacturing\Enums\WorkOrderState;
+use Webkul\Manufacturing\Services\LotNumberService;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Security\Models\User;
 use Webkul\Security\Support\OwnerSource;
@@ -1187,11 +1188,12 @@ class Order extends Model
 
     public function generateLot()
     {
-        $name = Lot::getNextSerial($this->company, $this->product);
+        $name = LotNumberService::next($this->company, $this->product);
 
         $this->update([
             'producing_lot_id' => Lot::create([
                 'product_id' => $this->product_id,
+                'company_id' => $this->company_id,
                 'name'       => $name,
             ])->id,
         ]);

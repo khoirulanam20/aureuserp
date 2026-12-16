@@ -142,6 +142,51 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 
 ---
 
+## ERP-42: Nomor batch per kategori
+
+**Permintaan:** nomor lot dari MO tidak lagi berurutan per produk (`0001`, `0002`, …), tapi mengikuti sequence **kategori produk**. Raw material, semi-finished, dan finished goods punya urutan sendiri. Prefix memakai kode perusahaan, dan urutannya lewat `SequenceService`. Tidak ada menu baru.
+
+**Cara kerja:**
+- Tiga kategori produk dibuat otomatis di bawah `All`: `All / Raw Material`, `All / Semi-finished`, `All / Finished Goods`. User menentukan jenis batch dengan memilih **Category** di form produk.
+- Setiap kategori punya satu sequence *scoped* (`SequenceService::ensureFor()` / `nextFor()`, scope = `Webkul\Product\Models\Category`, per perusahaan). Di **Settings → Sequences** muncul 3 baris (*Batch: Raw Material*, dst.) dengan kolom **Applies To** = nama kategori.
+- Prefix default `{kode perusahaan}/RM/`, `/SF/`, `/FG/`, padding 5 → `MC/FG/00001`. Bisa diubah di Settings → Sequences, termasuk placeholder `%(year)`.
+- **Subkategori ikut induknya**: produk di `All / Finished Goods / Briket` memakai sequence Finished Goods.
+- **Produk di luar tiga kategori** (mis. `All / Saleable`) tetap memakai penomoran lama per produk (`Lot::getNextSerial()`), jadi produksi tidak terhenti.
+- **Kode perusahaan** = huruf awal tiap kata nama perusahaan (satu kata → 3 huruf pertama). "My Company" → `MC`. Tabel `companies` tidak punya kolom kode, jadi kode ini hanya dipakai sebagai prefix awal.
+- Kalau sequence batch dihapus di Settings, sequence dibuat ulang saat lot berikutnya, dan nomornya melanjutkan lot tertinggi dengan prefix yang sama (`initial_from`), bukan mulai dari 1. Tiga kategori bawaan tetap dikenali sebagai kategori batch walaupun sequence-nya sedang dihapus.
+- Lot lama tidak diubah. Lot hanya dibuat otomatis untuk produk ber-tracking *By Lots* / *By Unique Serial Number*.
+
+**File baru:**
+- `plugins/webkul/manufacturing/src/Services/LotNumberService.php`: `next()`, `batchCategoryFor()`, `ensureBatchCategories()`, `ensureSequences()`, `ensureSequencesForAllCompanies()`, `companyCode()`.
+- `plugins/webkul/manufacturing/database/migrations/2026_12_16_000001_seed_manufacturing_batch_category_sequences.php`: membuat 3 kategori dan sequence-nya untuk setiap perusahaan di database yang sudah ter-install.
+
+**File upstream yang diubah:**
+- `plugins/webkul/manufacturing/src/Models/Order.php`: `generateLot()` memakai `LotNumberService::next()` dan mengisi `company_id` lot.
+- `plugins/webkul/manufacturing/database/seeders/SequenceSeeder.php`: install baru langsung membuat kategori dan sequence batch.
+- `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php`: migration baru didaftarkan; uninstall ikut menghapus sequence batch (sequence scoped kategori produk). Kategori produknya dibiarkan, karena milik plugin products.
+- `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` dan `ManufacturingOrderInfolist.php`: kolom **Lot/Serial** di tab **Work Orders** (halaman Edit dan View MO), tepat setelah Product. Isinya lot hasil produksi MO, atau `—` kalau belum ada. Label memakai kunci terjemahan `form.tabs.work-orders.columns.lot-serial` yang sudah ada di 5 bahasa tapi sebelumnya tidak dipakai.
+- `.../WorkOrderResource/Tables/WorkOrdersTable.php`: kolom **Lot/Serial** di daftar **Operations → Work Orders** sekarang tampil secara default (sebelumnya tersembunyi).
+
+**File test baru:** `plugins/webkul/manufacturing/tests/Feature/Workflows/BatchNumberPerCategoryTest.php` (13 test):
+- Tiga kategori di bawah `All`, tiga sequence per perusahaan dengan prefix kode perusahaan dan *Applies To* = nama kategori.
+- Lot dari MO: dua produk Finished Goods → `MC/FG/00001`, `MC/FG/00002`; Semi-finished → `MC/SF/00001`; Raw Material → `MC/RM/00001`.
+- Subkategori ikut kategori induk.
+- Nomor ikut Category, bukan BoM.
+- Produk di luar tiga kategori → penomoran lama per produk.
+- Prefix yang diubah ikut dipakai; sequence yang dihapus lalu dibuat ulang melanjutkan nomor tertinggi.
+- Kode perusahaan dari nama.
+
+**File test baru:** `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderLotSerialColumnTest.php` (4 test): kolom Lot/Serial di tab Work Orders menampilkan nomor batch di halaman Edit dan View, dan `—` sebelum lot dibuat. Mutation check: kalau kolom di Form dan Infolist dimatikan, 2 test gagal.
+
+**Cara cek:**
+```
+php artisan migrate
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/BatchNumberPerCategoryTest.php
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderLotSerialColumnTest.php
+```
+
+---
+
 ## Infrastruktur test: `TEST_REUSE_DB`
 
 **Masalah:** test bawaan selalu menjalankan `migrate:fresh` + `erp:install`. Ini pernah menghapus database pengembangan.

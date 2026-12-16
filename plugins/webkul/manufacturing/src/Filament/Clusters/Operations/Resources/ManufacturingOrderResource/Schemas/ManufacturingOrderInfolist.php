@@ -149,6 +149,8 @@ class ManufacturingOrderInfolist
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.work-center')),
                                         InfolistTableColumn::make('product.name')
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.product')),
+                                        InfolistTableColumn::make('manufacturingOrder.producingLot.name')
+                                            ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.lot-serial')),
                                         InfolistTableColumn::make('quantity_remaining')
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.quantity-remaining')),
                                         InfolistTableColumn::make('started_at')
@@ -172,6 +174,9 @@ class ManufacturingOrderInfolist
                                             ->hiddenLabel()
                                             ->placeholder('—'),
                                         TextEntry::make('product.name')
+                                            ->hiddenLabel()
+                                            ->placeholder('—'),
+                                        TextEntry::make('manufacturingOrder.producingLot.name')
                                             ->hiddenLabel()
                                             ->placeholder('—'),
                                         TextEntry::make('quantity_remaining')
