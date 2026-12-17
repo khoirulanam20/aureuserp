@@ -35,3 +35,6 @@ opencode.json
 # Credential files (keystores, private keys, etc.)
 /credentials/
 .playwright-mcp
+
+# Personal local notes
+/docs/superpowers/plans/localpath.md

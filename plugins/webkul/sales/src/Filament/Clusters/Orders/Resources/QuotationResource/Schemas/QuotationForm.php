@@ -159,6 +159,7 @@ class QuotationForm
                                     })
                                     ->disabled(fn ($record): bool => $record?->locked || in_array($record?->state, [OrderState::SALE, OrderState::CANCEL]))
                                     ->columnSpan(1),
+                                QuotationInfolist::manufacturingOrdersEntry(),
                             ])->columns(2),
                     ]),
                 Tabs::make()

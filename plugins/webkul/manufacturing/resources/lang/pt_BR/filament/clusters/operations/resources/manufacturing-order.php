@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Perda total acima do limite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'Geral',
                 'fields' => [
                     'product'                => 'Produto',
+                    'customer'               => 'Cliente',
+                    'destination-country'    => 'País de destino',
                     'quantity'               => 'Quantidade',
                     'uom'                    => 'Unidade de medida',
                     'bill-of-material'       => 'Lista de materiais',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'A produzir',
                     'to-produce-placeholder' => 'Pré-visualização da imagem',
                     'uom-placeholder'        => 'Unidade de medida',
+                    'process-loss'           => 'Perda do processo',
+                    'total-loss'             => 'Perda total',
+                    'output-exceeds-input'   => 'A produção (:output) não pode exceder os componentes consumidos (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Alterar a lista de materiais?',
+                    'description' => 'Os componentes e ordens de trabalho que você editou serão preenchidos novamente a partir da nova lista de materiais.',
+                    'submit'      => 'Continuar',
                 ],
             ],
         ],
@@ -156,14 +170,16 @@ return [
             'general' => [
                 'title'   => 'Geral',
                 'entries' => [
-                    'product'                => 'Produto',
-                    'scheduled-date'         => 'Data agendada',
-                    'responsible'            => 'Responsável',
-                    'quantity'               => 'Quantidade',
-                    'uom'                    => 'Unidade de medida',
-                    'bill-of-material'       => 'Lista de materiais',
-                    'operation-type'         => 'Tipo de operação',
-                    'consumption-efficiency' => 'Eficiência de consumo',
+                    'product'                  => 'Produto',
+                    'customer'                 => 'Cliente',
+                    'destination-country'      => 'País de destino',
+                    'scheduled-date'           => 'Data agendada',
+                    'responsible'              => 'Responsável',
+                    'quantity'                 => 'Quantidade',
+                    'uom'                      => 'Unidade de medida',
+                    'bill-of-material'         => 'Lista de materiais',
+                    'operation-type'           => 'Tipo de operação',
+                    'consumption-efficiency'   => 'Eficiência de consumo',
                 ],
             ],
         ],

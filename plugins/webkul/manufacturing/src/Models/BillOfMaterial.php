@@ -33,6 +33,7 @@ class BillOfMaterial extends Model
         'type',
         'ready_to_produce',
         'consumption',
+        'uses_actual_quantity',
         'quantity',
         'allow_operation_dependencies',
         'produce_delay',
@@ -51,6 +52,7 @@ class BillOfMaterial extends Model
         'consumption'                  => BillOfMaterialConsumption::class,
         'quantity'                     => 'decimal:4',
         'allow_operation_dependencies' => 'boolean',
+        'uses_actual_quantity'         => 'boolean',
         'produce_delay'                => 'integer',
         'days_to_prepare_mo'           => 'integer',
     ];
@@ -138,6 +140,18 @@ class BillOfMaterial extends Model
                 $selectedAttributeValueIds,
             ))
             ->values();
+    }
+
+    public static function defaultIdFor(Product $product, ?int $companyId = null): ?int
+    {
+        $companyId ??= current_company_id();
+
+        return static::query()
+            ->withTrashed()
+            ->whereIn('product_id', array_filter([$product->id, $product->parent_id]))
+            ->where(fn ($query) => $query->whereNull('company_id')->orWhere('company_id', $companyId))
+            ->orderByDesc('product_id')
+            ->value('id');
     }
 
     public function getQuantityMultiplier(float $quantity): float

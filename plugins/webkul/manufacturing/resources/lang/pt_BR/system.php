@@ -26,12 +26,18 @@ return [
         'impossible-to-plan'         => 'Impossível planejar a ordem de trabalho. Verifique as disponibilidades do centro de trabalho.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'Nenhuma lista de materiais encontrada para fabricar :product. Crie uma ou remova a rota Fabricar do produto.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'Você não pode ter :product como produto acabado e nos subprodutos',
         'missing-lot-serial-number'                => 'Você precisa fornecer Número de lote/série para os produtos e "consumi-los": :missing_products',
         'serial-number-already-produced'           => 'Este número de série do produto :product já foi produzido',
         'byproduct-serial-number-already-produced' => 'O número de série :number usado no subproduto :product já foi produzido',
         'component-serial-number-consumed'         => 'O número de série :number usado no componente :component já foi consumido',
+        'multiple-component-lots'                  => 'Esta ordem de produção usa quantidades reais e deve consumir um único lote, mas seus componentes usam vários: :lots',
+        'total-loss-warning'                       => 'Lote :lot: a perda total :total_loss está acima do limite de :limit%. Perda do processo: :process_loss.',
         'components-availability'                  => [
             'available'     => 'Disponível',
             'not-available' => 'Indisponível',

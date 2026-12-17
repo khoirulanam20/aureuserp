@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Merma total por encima del límite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'General',
                 'fields' => [
                     'product'                => 'Producto',
+                    'customer'               => 'Cliente',
+                    'destination-country'    => 'País de destino',
                     'quantity'               => 'Cantidad',
                     'uom'                    => 'UoM',
                     'bill-of-material'       => 'Lista de materiales',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'A producir',
                     'to-produce-placeholder' => 'Vista previa de imagen',
                     'uom-placeholder'        => 'UoM',
+                    'process-loss'           => 'Merma del proceso',
+                    'total-loss'             => 'Merma total',
+                    'output-exceeds-input'   => 'La producción (:output) no puede superar los componentes consumidos (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => '¿Cambiar la lista de materiales?',
+                    'description' => 'Los componentes y órdenes de trabajo que ha editado se volverán a rellenar desde la nueva lista de materiales.',
+                    'submit'      => 'Continuar',
                 ],
             ],
         ],
@@ -157,6 +171,8 @@ return [
                 'title'   => 'General',
                 'entries' => [
                     'product'                  => 'Producto',
+                    'customer'                 => 'Cliente',
+                    'destination-country'      => 'País de destino',
                     'scheduled-date'           => 'Fecha programada',
                     'responsible'              => 'Responsable',
                     'quantity'                 => 'Cantidad',

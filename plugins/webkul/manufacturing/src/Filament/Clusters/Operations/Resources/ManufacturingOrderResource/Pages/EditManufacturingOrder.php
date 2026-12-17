@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Support\Arr;
 use Webkul\Chatter\Filament\Actions\ChatterAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\CancelAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\CheckAvailabilityAction;
@@ -35,11 +36,25 @@ class EditManufacturingOrder extends EditRecord
         return $this->getRecord()->reference ?: __('manufacturing::filament/clusters/operations/resources/manufacturing-order/pages/edit-manufacturing-order.title');
     }
 
+    /**
+     * @var array<array-key, array{byproduct_id: int|string, to_produce: float|string}>
+     */
+    protected array $actualByproducts = [];
+
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $data['destination_location_id'] = $data['final_location_id'] ?? $data['destination_location_id'] ?? null;
 
+        $this->actualByproducts = Arr::pull($data, 'actual_byproducts') ?? [];
+
         return $data;
+    }
+
+    protected function afterSave(): void
+    {
+        $this->getRecord()->refresh()->applyActualByproductQuantities($this->actualByproducts);
+
+        $this->getRecord()->logTotalLossWarning();
     }
 
     protected function getSavedNotification(): Notification

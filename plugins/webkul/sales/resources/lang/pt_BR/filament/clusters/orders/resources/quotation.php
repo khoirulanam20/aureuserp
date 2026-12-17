@@ -312,11 +312,12 @@ return [
             'general' => [
                 'title'   => 'Geral',
                 'entries' => [
-                    'sale-order'     => 'Pedido de venda',
-                    'customer'       => 'Cliente',
-                    'expiration'     => 'Expiração',
-                    'quotation-date' => 'Data do orçamento',
-                    'payment-term'   => 'Condição de pagamento',
+                    'sale-order'           => 'Pedido de venda',
+                    'customer'             => 'Cliente',
+                    'expiration'           => 'Expiração',
+                    'quotation-date'       => 'Data do orçamento',
+                    'payment-term'         => 'Condição de pagamento',
+                    'manufacturing-orders' => 'Ordens de produção',
                 ],
             ],
         ],

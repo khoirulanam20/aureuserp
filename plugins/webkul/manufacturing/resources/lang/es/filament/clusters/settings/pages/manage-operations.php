@@ -19,5 +19,10 @@ return [
             'label'       => 'Subproductos',
             'helper-text' => 'Generar subproductos durante la producción (A + B → C + D).',
         ],
+
+        'max-total-loss-percent' => [
+            'label'       => 'Merma total máxima',
+            'helper-text' => 'Avisa en la orden de fabricación cuando la merma desde la primera entrada pesada hasta la producción supera este porcentaje. La orden se puede guardar igualmente.',
+        ],
     ],
 ];

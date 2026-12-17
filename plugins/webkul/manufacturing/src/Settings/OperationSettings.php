@@ -12,6 +12,8 @@ class OperationSettings extends Settings
 
     public bool $enable_byproducts;
 
+    public float $max_total_loss_percent;
+
     public static function group(): string
     {
         return 'manufacturing_operation';

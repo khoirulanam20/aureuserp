@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Perte totale au-dessus de la limite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'Général',
                 'fields' => [
                     'product'                => 'Produit',
+                    'customer'               => 'Client',
+                    'destination-country'    => 'Pays de destination',
                     'quantity'               => 'Quantité',
                     'uom'                    => 'UDM',
                     'bill-of-material'       => 'Nomenclature',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'À produire',
                     'to-produce-placeholder' => 'Aperçu de l\'image',
                     'uom-placeholder'        => 'UDM',
+                    'process-loss'           => 'Perte du procédé',
+                    'total-loss'             => 'Perte totale',
+                    'output-exceeds-input'   => 'La production (:output) ne peut pas dépasser les composants consommés (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Changer la nomenclature ?',
+                    'description' => 'Les composants et ordres de travail que vous avez modifiés seront remplacés par ceux de la nouvelle nomenclature.',
+                    'submit'      => 'Continuer',
                 ],
             ],
         ],
@@ -157,6 +171,8 @@ return [
                 'title'   => 'Général',
                 'entries' => [
                     'product'                  => 'Produit',
+                    'customer'                 => 'Client',
+                    'destination-country'      => 'Pays de destination',
                     'scheduled-date'           => 'Date planifiée',
                     'responsible'              => 'Responsable',
                     'quantity'                 => 'Quantité',

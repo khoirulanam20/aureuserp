@@ -19,5 +19,10 @@ return [
             'label'       => 'Byproducts',
             'helper-text' => 'Generate by-products during production (A + B → C + D).',
         ],
+
+        'max-total-loss-percent' => [
+            'label'       => 'Maximum Total Loss',
+            'helper-text' => 'Warn on a manufacturing order when the loss from the first weighed input to its output exceeds this percentage. The order can still be saved.',
+        ],
     ],
 ];

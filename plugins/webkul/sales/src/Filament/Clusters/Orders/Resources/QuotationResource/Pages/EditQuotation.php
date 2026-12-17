@@ -44,6 +44,7 @@ class EditQuotation extends EditRecord
             BaseActions\CancelQuotationAction::make(),
             BaseActions\ConfirmAction::make(),
             BaseActions\CreateInvoiceAction::make(),
+            BaseActions\CreateManufacturingOrdersAction::make(),
             BaseActions\PreviewAction::make(),
             BaseActions\SendByEmailAction::make(),
             BaseActions\LockAndUnlockAction::make(),

@@ -186,6 +186,10 @@ class BillOfMaterialForm
                                         'operation_type_id' => OperationTypeModel::class,
                                     ], $state))
                                     ->required(),
+                                Toggle::make('uses_actual_quantity')
+                                    ->label(__('manufacturing::filament/clusters/products/resources/bill-of-material.form.sections.general.fields.actual-quantity'))
+                                    ->helperText(__('manufacturing::filament/clusters/products/resources/bill-of-material.form.sections.general.fields.actual-quantity-help'))
+                                    ->default(false),
                             ])
                             ->columns(2),
 

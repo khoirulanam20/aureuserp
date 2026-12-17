@@ -21,6 +21,8 @@ use Webkul\Inventory\Models\Warehouse as BaseWarehouse;
 
 class Warehouse extends BaseWarehouse
 {
+    public const MANUFACTURE_ROUTE_NAME = 'Manufacture';
+
     protected array $manufactureRuleIds = [];
 
     public function __construct(array $attributes = [])
@@ -128,7 +130,82 @@ class Warehouse extends BaseWarehouse
 
         $this->createManufacturingRules();
 
+        $this->createManufactureToOrderRules();
+
         $this->saveQuietly();
+    }
+
+    /**
+     * Rules of the product-selectable "Manufacture" route: a sale order for a
+     * product on this route is delivered make-to-order from stock, and stock is
+     * replenished by a manufacturing order.
+     */
+    public function createManufactureToOrderRules(): void
+    {
+        $routeId = static::resolveManufactureRouteId($this->company_id, $this->creator_id);
+
+        $customerLocation = Location::where('type', LocationType::CUSTOMER)->first();
+
+        $productionLocation = Location::where('type', LocationType::PRODUCTION)
+            ->where('company_id', $this->company_id)
+            ->first();
+
+        $this->manufactureRuleIds[] = $this->manufacture_mto_pull_id = Rule::create([
+            'sort'                     => 5,
+            'name'                     => $this->code.': Stock → Customers (Manufacture)',
+            'route_sort'               => 5,
+            'group_propagation_option' => GroupPropagation::PROPAGATE,
+            'action'                   => RuleAction::PULL,
+            'procure_method'           => ProcureMethod::MAKE_TO_ORDER,
+            'auto'                     => RuleAuto::MANUAL,
+            'propagate_cancel'         => false,
+            'propagate_carrier'        => true,
+            'source_location_id'       => $this->lot_stock_location_id,
+            'destination_location_id'  => $customerLocation->id,
+            'route_id'                 => $routeId,
+            'operation_type_id'        => $this->out_type_id,
+            'warehouse_id'             => $this->id,
+            'creator_id'               => $this->creator_id,
+            'company_id'               => $this->company_id,
+        ])->id;
+
+        $this->manufactureRuleIds[] = $this->manufacture_pull_id = Rule::create([
+            'sort'                     => 18,
+            'name'                     => $this->code.': Production → Stock',
+            'route_sort'               => 5,
+            'group_propagation_option' => GroupPropagation::PROPAGATE,
+            'action'                   => RuleAction::MANUFACTURE,
+            'procure_method'           => ProcureMethod::MAKE_TO_STOCK,
+            'auto'                     => RuleAuto::MANUAL,
+            'propagate_cancel'         => false,
+            'propagate_carrier'        => false,
+            'source_location_id'       => $productionLocation->id,
+            'destination_location_id'  => $this->lot_stock_location_id,
+            'route_id'                 => $routeId,
+            'operation_type_id'        => $this->manu_type_id,
+            'warehouse_id'             => $this->id,
+            'creator_id'               => $this->creator_id,
+            'company_id'               => $this->company_id,
+        ])->id;
+    }
+
+    public static function resolveManufactureRouteId(?int $companyId, ?int $creatorId = null): int
+    {
+        $route = Route::withoutGlobalScopes()
+            ->where('name', static::MANUFACTURE_ROUTE_NAME)
+            ->where('company_id', $companyId)
+            ->first();
+
+        return $route?->id ?? Route::create([
+            'sort'                        => 5,
+            'name'                        => static::MANUFACTURE_ROUTE_NAME,
+            'product_selectable'          => true,
+            'product_category_selectable' => true,
+            'warehouse_selectable'        => false,
+            'packaging_selectable'        => false,
+            'company_id'                  => $companyId,
+            'creator_id'                  => $creatorId,
+        ])->id;
     }
 
     public function finalizeManufacturingWarehouseCreation(): void

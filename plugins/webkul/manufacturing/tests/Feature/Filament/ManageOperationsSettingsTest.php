@@ -65,6 +65,15 @@ it('disables byproducts from the manage operations settings page', function () {
     expect(app(OperationSettings::class)->refresh()->enable_byproducts)->toBeFalse();
 });
 
+it('saves the maximum total loss from the manage operations settings page', function () {
+    Livewire::test(ManageOperations::class)
+        ->fillForm(['max_total_loss_percent' => 30])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(app(OperationSettings::class)->refresh()->max_total_loss_percent)->toBe(30.0);
+});
+
 it('places the byproducts toggle right below the work orders toggle', function () {
     $prefix = 'manufacturing::filament/clusters/settings/pages/manage-operations.form';
 

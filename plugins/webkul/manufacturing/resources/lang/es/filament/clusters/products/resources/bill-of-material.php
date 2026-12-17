@@ -12,6 +12,8 @@ return [
                 'fields' => [
                     'reference'             => 'Referencia',
                     'reference-placeholder' => 'ej. LdM-001',
+                    'actual-quantity'       => 'Cantidad real',
+                    'actual-quantity-help'  => 'La cantidad, A consumir y A producir de las órdenes de fabricación se introducen según el pesaje real en lugar de escalarse desde esta receta.',
                     'product'               => 'Producto',
                     'product-variant'       => 'Variante del producto',
                     'quantity'              => 'Cantidad',

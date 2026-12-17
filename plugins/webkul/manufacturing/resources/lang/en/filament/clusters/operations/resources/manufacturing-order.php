@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Total loss above limit',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'General',
                 'fields' => [
                     'product'                => 'Product',
+                    'customer'               => 'Customer',
+                    'destination-country'    => 'Destination Country',
                     'quantity'               => 'Quantity',
                     'uom'                    => 'UoM',
                     'bill-of-material'       => 'Bill of Material',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'To Produce',
                     'to-produce-placeholder' => 'Image preview',
                     'uom-placeholder'        => 'UoM',
+                    'process-loss'           => 'Process Loss',
+                    'total-loss'             => 'Total Loss',
+                    'output-exceeds-input'   => 'Output (:output) cannot exceed the components consumed (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Change Bill of Material?',
+                    'description' => 'Components and Work Orders you have edited will be refilled from the new Bill of Material.',
+                    'submit'      => 'Continue',
                 ],
             ],
         ],
@@ -157,6 +171,8 @@ return [
                 'title'   => 'General',
                 'entries' => [
                     'product'                  => 'Product',
+                    'customer'                 => 'Customer',
+                    'destination-country'      => 'Destination Country',
                     'scheduled-date'           => 'Scheduled Date',
                     'responsible'              => 'Responsible',
                     'quantity'                 => 'Quantity',

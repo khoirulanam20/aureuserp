@@ -12,6 +12,8 @@ return [
                 'fields' => [
                     'reference'             => 'المرجع',
                     'reference-placeholder' => 'مثال: BOM-001',
+                    'actual-quantity'       => 'الكمية الفعلية',
+                    'actual-quantity-help'  => 'يتم إدخال الكمية والمواد المستهلكة والمنتجات الثانوية في أوامر التصنيع من الوزن الفعلي بدلاً من حسابها من هذه الوصفة.',
                     'product'               => 'المنتج',
                     'product-variant'       => 'متغير المنتج',
                     'quantity'              => 'الكمية',
