@@ -11,6 +11,9 @@ use Filament\Notifications\Notification;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Grouping\Group as TableGroup;
 use Filament\Tables\Table;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Manufacturing\Models\Order;
 
@@ -119,6 +122,37 @@ class ManufacturingOrdersTable
                 ViewAction::make(),
                 EditAction::make(),
                 DeleteAction::make()
+                    ->modalHeading(fn (Order $record, DeleteAction $action): string => $record->isDeletable()
+                        ? __('filament-actions::delete.single.modal.heading', ['label' => $action->getRecordTitle()])
+                        : __('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.actions.delete.not-deletable.heading'))
+                    ->modalDescription(fn (Order $record): ?string => $record->isDeletable()
+                        ? null
+                        : __('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.actions.delete.not-deletable.description', [
+                            'state' => $record->state?->getLabel(),
+                        ]))
+                    ->modalSubmitAction(fn (Order $record): ?bool => $record->isDeletable() ? null : false)
+                    ->modalCancelActionLabel(fn (Order $record): ?string => $record->isDeletable()
+                        ? null
+                        : __('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.actions.delete.not-deletable.close'))
+                    ->action(function (Order $record, DeleteAction $action): void {
+                        if (! $record->isDeletable()) {
+                            $action->cancel();
+                        }
+
+                        try {
+                            DB::transaction(fn (): ?bool => $record->delete());
+                        } catch (QueryException) {
+                            Notification::make()
+                                ->danger()
+                                ->title(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.actions.delete.failed.title'))
+                                ->body(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.actions.delete.failed.body'))
+                                ->send();
+
+                            $action->cancel();
+                        }
+
+                        $action->success();
+                    })
                     ->successNotification(
                         Notification::make()
                             ->success()
@@ -129,6 +163,29 @@ class ManufacturingOrdersTable
             ->bulkActions([
                 BulkActionGroup::make([
                     DeleteBulkAction::make()
+                        ->action(function (DeleteBulkAction $action): void {
+                            $action->process(static function (DeleteBulkAction $action, Collection $records): void {
+                                $records->each(static function (Order $record) use ($action): void {
+                                    if (! $record->isDeletable()) {
+                                        $action->reportBulkProcessingFailure(
+                                            'not-deletable',
+                                            fn (int $failureCount): string => trans_choice('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.bulk-actions.delete.not-deletable', $failureCount, ['count' => $failureCount]),
+                                        );
+
+                                        return;
+                                    }
+
+                                    try {
+                                        DB::transaction(fn (): ?bool => $record->delete());
+                                    } catch (QueryException) {
+                                        $action->reportBulkProcessingFailure(
+                                            'failed',
+                                            fn (int $failureCount): string => trans_choice('manufacturing::filament/clusters/operations/resources/manufacturing-order.table.bulk-actions.delete.failed', $failureCount, ['count' => $failureCount]),
+                                        );
+                                    }
+                                });
+                            });
+                        })
                         ->successNotification(
                             Notification::make()
                                 ->success()

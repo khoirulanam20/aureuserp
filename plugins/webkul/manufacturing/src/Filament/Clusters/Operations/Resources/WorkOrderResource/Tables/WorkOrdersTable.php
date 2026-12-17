@@ -65,7 +65,7 @@ class WorkOrdersTable
                 TextColumn::make('manufacturingOrder.producingLot.name')
                     ->label(__('manufacturing::filament/clusters/operations/resources/work-order.table.columns.lot-serial'))
                     ->placeholder('—')
-                    ->toggleable(isToggledHiddenByDefault: true),
+                    ->toggleable(),
                 TextColumn::make('started_at')
                     ->label(__('manufacturing::filament/clusters/operations/resources/work-order.table.columns.start'))
                     ->dateTime()

@@ -222,6 +222,18 @@ class TestBootstrapHelper
 
         static::ensureWorkerDatabase();
 
+        if (static::shouldReuseDatabase()) {
+            static::assertDatabaseIsInstalled();
+
+            static::$isERPInstalled = true;
+
+            static::rewindAutoIncrementsOnShutdown();
+
+            static::bootInstalledPluginProviders();
+
+            return;
+        }
+
         static::dropStalePluginMigrationPaths();
 
         Artisan::call('migrate:fresh', ['--force' => true]);
@@ -237,6 +249,74 @@ class TestBootstrapHelper
         static::$isERPInstalled = true;
 
         static::bootInstalledPluginProviders();
+    }
+
+    /**
+     * With TEST_REUSE_DB=true the tests run against the already installed database: it is never
+     * wiped by migrate:fresh and the data written by each test is rolled back.
+     */
+    private static function shouldReuseDatabase(): bool
+    {
+        return filter_var(env('TEST_REUSE_DB', false), FILTER_VALIDATE_BOOLEAN);
+    }
+
+    private static function assertDatabaseIsInstalled(): void
+    {
+        if (Schema::hasTable('plugins') && Schema::hasTable('users') && DB::table('users')->exists()) {
+            return;
+        }
+
+        throw new RuntimeException(sprintf(
+            'TEST_REUSE_DB is set but [%s] has no installed ERP. Run php artisan erp:install on it first or unset TEST_REUSE_DB.',
+            DB::connection()->getDatabaseName(),
+        ));
+    }
+
+    /**
+     * Rolled back test transactions still consume MySQL auto-increment values, so once the run is over
+     * every counter is moved back to MAX(id) + 1 to keep the ids of a shared database gap free.
+     */
+    private static function rewindAutoIncrementsOnShutdown(): void
+    {
+        $connection = config('database.connections.'.config('database.default'));
+
+        if (($connection['driver'] ?? null) !== 'mysql') {
+            return;
+        }
+
+        register_shutdown_function(static function () use ($connection): void {
+            $pdo = new PDO(
+                "mysql:host={$connection['host']};port={$connection['port']};dbname={$connection['database']}",
+                $connection['username'],
+                $connection['password'],
+            );
+
+            $pdo->exec('SET SESSION information_schema_stats_expiry = 0');
+
+            $pdo->exec('SET SESSION lock_wait_timeout = 10');
+
+            $counters = $pdo->query(
+                "SELECT t.TABLE_NAME, c.COLUMN_NAME, t.AUTO_INCREMENT
+                FROM information_schema.TABLES t
+                JOIN information_schema.COLUMNS c
+                    ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME AND c.EXTRA LIKE '%auto_increment%'
+                WHERE t.TABLE_SCHEMA = DATABASE() AND t.AUTO_INCREMENT IS NOT NULL"
+            )->fetchAll(PDO::FETCH_NUM);
+
+            foreach ($counters as [$table, $column, $autoIncrement]) {
+                $next = (int) $pdo->query("SELECT COALESCE(MAX(`{$column}`), 0) + 1 FROM `{$table}`")->fetchColumn();
+
+                if ($next >= (int) $autoIncrement) {
+                    continue;
+                }
+
+                try {
+                    $pdo->exec("ALTER TABLE `{$table}` AUTO_INCREMENT = {$next}");
+                } catch (PDOException) {
+                    continue;
+                }
+            }
+        });
     }
 
     private static function dropStalePluginMigrationPaths(): void

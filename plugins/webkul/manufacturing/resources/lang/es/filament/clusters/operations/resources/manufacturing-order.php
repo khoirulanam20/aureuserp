@@ -30,13 +30,14 @@ return [
                 'add-action'   => 'Agregar una línea',
                 'process-note' => 'Los componentes se generarán conforme se construya el proceso de fabricación.',
                 'columns'      => [
-                    'component'          => 'Producto',
-                    'from'               => 'Desde',
-                    'to-consume'         => 'A consumir',
-                    'to-consume-tooltip' => 'Cantidad disponible insuficiente',
-                    'quantity'           => 'Cantidad',
-                    'uom'                => 'UoM',
-                    'forecast'           => 'Previsión',
+                    'component'                       => 'Producto',
+                    'from'                            => 'Desde',
+                    'to-consume'                      => 'A consumir',
+                    'to-consume-tooltip'              => 'Cantidad disponible insuficiente',
+                    'to-consume-not-reserved-tooltip' => 'No reservado por completo: :reserved de :required :uom reservados',
+                    'quantity'                        => 'Cantidad',
+                    'uom'                             => 'UoM',
+                    'forecast'                        => 'Previsión',
                 ],
             ],
             'work-orders' => [
@@ -123,6 +124,17 @@ return [
                     'title' => 'Orden de fabricación eliminada',
                     'body'  => 'La orden de fabricación se ha eliminado correctamente.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'No se puede eliminar la orden de fabricación',
+                    'description'  => 'Solo se pueden eliminar las órdenes de fabricación en borrador. Esta orden está en estado :state y ya tiene órdenes de trabajo y movimientos de stock. Cancélela en su lugar.',
+                    'close'        => 'Cerrar',
+                ],
+
+                'failed' => [
+                    'title' => 'No se puede eliminar la orden de fabricación',
+                    'body'  => 'Esta orden de fabricación todavía es utilizada por otros registros. Cancélela en su lugar.',
+                ],
             ],
         ],
 
@@ -132,6 +144,9 @@ return [
                     'title' => 'Órdenes de fabricación eliminadas',
                     'body'  => 'Las órdenes de fabricación seleccionadas se han eliminado correctamente.',
                 ],
+
+                'not-deletable' => '{1} :count orden de fabricación no está en borrador y no se eliminó. Cancélela en su lugar.|[2,*] :count órdenes de fabricación no están en borrador y no se eliminaron. Cancélelas en su lugar.',
+                'failed'        => '{1} :count orden de fabricación todavía es utilizada por otros registros y no se eliminó.|[2,*] :count órdenes de fabricación todavía son utilizadas por otros registros y no se eliminaron.',
             ],
         ],
     ],

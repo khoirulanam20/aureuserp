@@ -119,6 +119,26 @@ class Move extends BaseMove
         return parent::needsOperation() && ! ($this->order_id or $this->raw_material_order_id);
     }
 
+    /**
+     * A component move of a confirmed order that is still short of its required quantity.
+     */
+    public function isAwaitingReservation(): bool
+    {
+        if (! $this->raw_material_order_id) {
+            return false;
+        }
+
+        if (! in_array($this->state, [MoveState::WAITING, MoveState::CONFIRMED, MoveState::PARTIALLY_ASSIGNED], true)) {
+            return false;
+        }
+
+        return float_compare(
+            (float) $this->quantity,
+            (float) $this->product_uom_qty,
+            precisionRounding: $this->uom?->rounding ?? 0.01,
+        ) < 0;
+    }
+
     public function shouldBypassSetQtyProducing(): bool
     {
         if (in_array($this->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])) {
