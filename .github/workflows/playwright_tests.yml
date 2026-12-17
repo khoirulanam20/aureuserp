@@ -113,6 +113,7 @@ jobs:
 
       - name: Install Playwright Browsers
         run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft*
           sudo apt-get update --allow-releaseinfo-change
           npx playwright install --with-deps chromium
         working-directory: tests/e2e-pw

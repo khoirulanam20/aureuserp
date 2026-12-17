@@ -20,9 +20,11 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Number;
 use Illuminate\View\ComponentAttributeBag;
 use Webkul\Field\Filament\Forms\Components\ProgressStepper as FormProgressStepper;
 use Webkul\Inventory\Enums\MoveState;
@@ -750,6 +752,10 @@ class ManufacturingOrderForm
                     ->live(onBlur: true)
                     ->required()
                     ->suffix(function (Get $get, $record): mixed {
+                        if ($record instanceof Move && $record->isAwaitingReservation()) {
+                            return static::shortageIcon(static::notReservedTooltip($record));
+                        }
+
                         if (
                             $get('../../state') !== ManufacturingOrderState::DRAFT->value
                             || ! $get('product_id')
@@ -759,17 +765,7 @@ class ManufacturingOrderForm
                             return null;
                         }
 
-                        return \Filament\Support\generate_icon_html(
-                            'heroicon-o-exclamation-triangle',
-                            null,
-                            (new ComponentAttributeBag)
-                                ->color(IconComponent::class, 'warning')
-                                ->class(['fi-text-color-600'])
-                                ->merge([
-                                    'style'         => 'color: var(--text)',
-                                    'x-tooltip.raw' => __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-tooltip'),
-                                ], escape: false),
-                        );
+                        return static::shortageIcon(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-tooltip'));
                     })
                     ->disabled(fn ($record): bool => $record instanceof Move && $record->id && $record->state !== MoveState::DRAFT),
                 TextInput::make('quantity')
@@ -839,6 +835,8 @@ class ManufacturingOrderForm
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.work-center')),
                 RepeaterTableColumn::make('rendered_display_product')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.product')),
+                RepeaterTableColumn::make('rendered_display_lot_serial')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.lot-serial')),
                 RepeaterTableColumn::make('rendered_display_quantity_remaining')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.quantity-remaining'))
                     ->visible(fn () => $record && ! in_array($record->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])),
@@ -915,6 +913,22 @@ class ManufacturingOrderForm
                         }
 
                         return (string) ($get('display_product') ?: '—');
+                    }),
+                TextEntry::make('rendered_display_lot_serial')
+                    ->hiddenLabel()
+                    ->state(function (Get $get): string {
+                        $workOrderId = $get('id');
+
+                        if (! $workOrderId) {
+                            return '—';
+                        }
+
+                        return WorkOrder::query()
+                            ->with('manufacturingOrder.producingLot')
+                            ->find($workOrderId)
+                            ?->manufacturingOrder
+                            ?->producingLot
+                            ?->name ?? '—';
                     }),
                 TextEntry::make('rendered_display_quantity_remaining')
                     ->hiddenLabel()
@@ -1066,6 +1080,33 @@ class ManufacturingOrderForm
                             }),
                     ]),
             ]);
+    }
+
+    /**
+     * Tooltip telling how much of a component move is reserved against what it needs.
+     */
+    public static function notReservedTooltip(Move $move): string
+    {
+        return __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-not-reserved-tooltip', [
+            'reserved' => Number::format((float) $move->quantity, maxPrecision: 4),
+            'required' => Number::format((float) $move->product_uom_qty, maxPrecision: 4),
+            'uom'      => $move->uom?->name,
+        ]);
+    }
+
+    private static function shortageIcon(string $tooltip): ?Htmlable
+    {
+        return \Filament\Support\generate_icon_html(
+            'heroicon-o-exclamation-triangle',
+            null,
+            (new ComponentAttributeBag)
+                ->color(IconComponent::class, 'warning')
+                ->class(['fi-text-color-600'])
+                ->merge([
+                    'style'         => 'color: var(--text)',
+                    'x-tooltip.raw' => $tooltip,
+                ], escape: false),
+        );
     }
 
     private static function syncWorkOrderDisplayState(Set $set, WorkOrder $workOrder): void

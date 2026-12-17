@@ -37,6 +37,7 @@ use Webkul\PluginManager\Console\Commands\UninstallCommand;
 use Webkul\PluginManager\Package;
 use Webkul\PluginManager\PackageServiceProvider;
 use Webkul\Product\Filament\Resources\ProductResource\Support\ProductSchemaRegistry;
+use Webkul\Product\Models\Category as ProductCategory;
 use Webkul\Product\Models\Product;
 use Webkul\Product\Support\ProductUsageRegistry;
 use Webkul\Support\Services\SequenceService;
@@ -93,6 +94,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                 '2026_08_03_130000_seed_manufacturing_sequences',
                 '2026_12_15_000001_add_sale_order_id_to_manufacturing_orders_table',
                 '2026_12_16_000001_create_manufacture_route_for_existing_warehouses',
+                '2026_12_16_000001_seed_manufacturing_batch_category_sequences',
             ])
             ->runsMigrations()
             ->hasSettings([
@@ -158,7 +160,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                     $locationIds = array_values(array_unique($locationIds));
                     $routeIds = array_values(array_unique($routeIds));
 
-                    SequenceService::purge(['manufacturing.order']);
+                    SequenceService::purge(['manufacturing.order'], [ProductCategory::class]);
 
                     SequenceService::purgeScoped(OperationType::class, $operationTypeIds);
 

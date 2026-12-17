@@ -31,6 +31,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderReservationState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkOrderProductionAvailability;
 use Webkul\Manufacturing\Enums\WorkOrderState;
+use Webkul\Manufacturing\Services\LotNumberService;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Sale\Models\Order as SaleOrder;
 use Webkul\Security\Models\User;
@@ -546,6 +547,14 @@ class Order extends Model
 
             return;
         }
+    }
+
+    /**
+     * Only a draft order can be deleted; once confirmed it owns work orders and stock moves and has to be cancelled instead.
+     */
+    public function isDeletable(): bool
+    {
+        return $this->state === ManufacturingOrderState::DRAFT;
     }
 
     /**
@@ -1186,11 +1195,12 @@ class Order extends Model
 
     public function generateLot()
     {
-        $name = Lot::getNextSerial($this->company, $this->product);
+        $name = LotNumberService::next($this->company, $this->product);
 
         $this->update([
             'producing_lot_id' => Lot::create([
                 'product_id' => $this->product_id,
+                'company_id' => $this->company_id,
                 'name'       => $name,
             ])->id,
         ]);

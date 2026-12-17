@@ -4,6 +4,7 @@ namespace Webkul\Manufacturing\Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Webkul\Manufacturing\Models\Order;
+use Webkul\Manufacturing\Services\LotNumberService;
 use Webkul\Support\Services\SequenceService;
 
 class SequenceSeeder extends Seeder
@@ -18,5 +19,7 @@ class SequenceSeeder extends Seeder
             'prefix'       => 'MO/',
             'initial_from' => Order::withoutGlobalScopes(),
         ]);
+
+        LotNumberService::ensureSequencesForAllCompanies();
     }
 }
