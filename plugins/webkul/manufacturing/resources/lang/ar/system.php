@@ -36,6 +36,7 @@ return [
         'serial-number-already-produced'           => 'الرقم التسلسلي للمنتج :product تم إنتاجه بالفعل',
         'byproduct-serial-number-already-produced' => 'الرقم التسلسلي :number المستخدم للمنتج الثانوي :product تم إنتاجه بالفعل',
         'component-serial-number-consumed'         => 'الرقم التسلسلي :number المستخدم للمكوّن :component تم استهلاكه بالفعل',
+        'multiple-component-lots'                  => 'يستخدم أمر التصنيع هذا الكميات الفعلية ويجب أن يستهلك دفعة واحدة، لكن مكوناته تستخدم عدة دفعات: :lots',
         'components-availability'                  => [
             'available'     => 'متاح',
             'not-available' => 'غير متاح',

@@ -23,6 +23,8 @@ return [
                     'to-produce'             => 'A producir',
                     'to-produce-placeholder' => 'Vista previa de imagen',
                     'uom-placeholder'        => 'UoM',
+                    'milling-loss'           => 'Merma de molienda',
+                    'output-exceeds-input'   => 'La producción (:output) no puede superar los componentes consumidos (:input).',
                 ],
                 'bill-of-material-change' => [
                     'heading'     => '¿Cambiar la lista de materiales?',

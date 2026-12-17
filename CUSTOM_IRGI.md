@@ -537,6 +537,104 @@ Kalau ada hasil yang tidak sesuai, catat nomor SO/MO, screenshot halaman, dan la
 
 ---
 
+## 4. ERP-74 — Qty aktual MO penggilingan (pengganti ERP-60)
+
+**Modul:** Manufacturing → Products → Bills of Materials, Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-17
+
+### 4.1 Latar belakang
+
+Pada proses giling, arang masuk, hasil giling, abu, dan mogolan **ditimbang**. MO sebelumnya menghitung semua angka dari rasio BoM, sehingga stok di sistem berbeda dari hasil timbangan. Susut giling juga tidak terlihat.
+
+### 4.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| BoM mana yang kena | Hanya BoM dengan toggle **Actual quantity** menyala. BoM lain tetap memakai rasio |
+| Produk utama | Hasil giling (`Quantity` di General). Abu dan mogolan adalah by-product. Ketiganya masuk stok |
+| Arang masuk | Jumlah `To Consume` semua baris komponen |
+| Nol / kosong | Nol boleh untuk komponen dan by-product. Kosong ditolak. `Quantity` hasil giling tetap > 0 (lihat 4.7) |
+| Output > input | Ditolak saat simpan |
+| Lot | 1 MO = 1 lot. Nama lot arang dipakai untuk hasil giling, abu, dan mogolan. Lot di sistem terikat ke satu produk, jadi tiap produk punya record lot sendiri dengan **nama yang sama** (tidak memakai nomor batch baru) |
+| Komponen dari 2 lot atau lebih | Ditolak dengan pesan error yang menyebut nama-nama lotnya |
+| Setelah MO Confirmed/Done | Angka terkunci seperti biasa. Koreksi setelah Done nanti lewat Adjust Output (ERP-61, belum dibuat) |
+| Cetak & oven | Tidak dicatat di MO ini |
+
+### 4.3 Before / After
+
+| | Before | After (BoM ber-toggle) |
+|---|---|---|
+| Ubah `Quantity` di MO draft | Komponen dihitung ulang dari rasio | Komponen tidak berubah |
+| Ubah UoM MO draft | Komponen dihitung ulang | Tidak berubah |
+| Tab By-Products (draft) | Pratinjau baca-saja dari rasio | Tabel dengan kolom `To Produce` yang bisa diketik |
+| Simpan MO | Qty by-product dihitung dari rasio | Qty by-product = angka yang diketik |
+| Hasil giling + abu + mogolan > arang | Diterima | Error di field Quantity: *Output (…) cannot exceed the components consumed (…)* |
+| Susut giling | Tidak ada | Tampil di bawah Quantity: arang masuk − hasil giling (hanya baca, tanpa batas) |
+| Lot produk jadi | Nomor batch baru dari sequence kategori (ERP-42) | Nama lot arang komponen. Abu dan mogolan (kalau lot-tracked) memakai nama yang sama |
+
+BoM tanpa toggle tidak berubah sama sekali.
+
+### 4.4 Cara kerja (teknis)
+
+1. **Kolom baru** `uses_actual_quantity` (boolean, default false) di `manufacturing_bills_of_materials`. Toggle ada di form BoM, section General.
+2. **Form MO.** `quantity`, `uom_id`, dan `quantity_producing` tidak memanggil perhitungan rasio kalau BoM-nya ber-toggle. Tab By-Products menampilkan repeater `actual_byproducts` (bukan relasi, satu baris per by-product BoM) selama MO masih draft. Saat Edit, isinya diambil dari finished move by-product yang sudah ada. Validasi output ≤ input dipasang sebagai rule pada field `quantity`.
+3. **Simpan.** Halaman Create/Edit mengambil `actual_byproducts` dari data form, lalu di `afterCreate` / `afterSave` memanggil `Order::applyActualByproductQuantities()`. Method ini menulis `product_uom_qty` ke finished move per `byproduct_id`. Cara ini dipakai karena finished move dibuat ulang dari rasio setiap kali qty MO draft berubah (`computeFinishedMoves`). Saat produksi, qty by-product mengikuti `product_uom_qty` lewat `unit_factor`, jadi stok masuk sesuai timbangan.
+4. **Lot.** `Order::generateLot()` memakai `componentLotName()` (lot dari move line komponen) untuk BoM ber-toggle, dan `lotNamedFor()` membuat/memakai lot bernama sama untuk produk itu. `ProductionRecorder::stampByproductLots()` memasang lot yang sama ke move line by-product yang lot-tracked.
+
+### 4.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_17_000001_add_uses_actual_quantity_to_manufacturing_bills_of_materials_table.php` | **Baru**: kolom `uses_actual_quantity` |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/src/Models/BillOfMaterial.php` | Fillable + cast |
+| 4 | `plugins/webkul/manufacturing/src/Filament/Clusters/Products/Resources/BillsOfMaterialResource/Schemas/BillOfMaterialForm.php` | Toggle **Actual quantity** |
+| 5 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Lewati rasio, Susut giling, repeater by-product, validasi output ≤ input |
+| 6 | `.../ManufacturingOrderResource/Pages/CreateManufacturingOrder.php`, `EditManufacturingOrder.php` | Simpan qty by-product setelah create/save |
+| 7 | `plugins/webkul/manufacturing/src/Models/Order.php` | `generateLot()` memakai lot komponen, `componentLotName()`, `lotNamedFor()`, `applyActualByproductQuantities()` |
+| 8 | `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | `stampByproductLots()` |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/...` | Key `actual-quantity`, `actual-quantity-help`, `milling-loss`, `output-exceeds-input`, `system.order.multiple-component-lots` |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | **Baru**: 9 test |
+
+### 4.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | BoM tanpa toggle, Quantity 3 | Komponen ikut rasio (3), tidak ada tabel by-product aktual |
+| 2 | BoM ber-toggle, komponen 100 lalu Quantity 80 | Komponen tetap 100, Milling Loss tampil |
+| 3 | Simpan arang 100, giling 80, abu 12, mogolan 0 | Move: giling 80, abu 12, mogolan 0 |
+| 4 | Edit MO, abu 12 → 7, Save | Move abu 7 |
+| 5 | Arang 100, giling 80 + abu 15 + mogolan 6 | Error di Quantity, MO tidak tersimpan |
+| 6 | Abu kosong | Error required |
+| 7 | Arang lot `ARANG-001`, Confirm → Produce | Hasil giling, abu, mogolan ber-lot `ARANG-001` dan stok 80 / 12 / 5 |
+| 8 | Arang dari `ARANG-001` dan `ARANG-002` | `generateLot()` gagal dengan kedua nama lot di pesan |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate`.
+2. Buka **Manufacturing → Products → Bills of Materials** → BoM hasil giling → **Edit** → nyalakan **Actual quantity** → **Save**. BoM ini harus punya by-product Abu dan Mogolan (setting **By-Products** di Manufacturing → Settings → Operations harus aktif).
+3. Buat MO baru untuk hasil giling. Isi **To Consume** arang, **Quantity** hasil giling, lalu di tab **By-Products** isi **To Produce** abu dan mogolan. Cek **Milling Loss** di bawah Quantity.
+4. Coba isi angka output lebih besar dari arang, lalu **Save** → muncul error. Perbaiki angkanya, lalu **Save** lagi.
+5. Confirm → Check Availability → Produce. Cek di **Inventory → Products → Lots/Serial Numbers**: hasil giling, abu, dan mogolan memakai nama lot arang.
+
+### 4.7 Batasan / di luar cakupan
+
+- Perbandingan output ≤ input memakai angka mentah dan menganggap semua UoM sama (kg). Konversi per baris belum ada.
+- `Quantity` hasil giling tetap minimal 0.0001. Kalau nol, qty by-product saat produksi menjadi nol karena dihitung lewat `unit_factor`.
+- Angka hanya bisa diketik selama MO **Draft**. Adjust Output setelah Done ada di ERP-61.
+- Kalau produk utama tidak lot-tracked, tidak ada lot yang disalin (perilaku `setQuantities()` bawaan).
+- MO dari Sales Order (ERP-59) tidak melewati form, jadi qty by-product-nya tetap dari rasio sampai diedit di form.
+
+### 4.8 Hasil test terakhir
+
+- `ManufacturingOrderActualQuantityTest`: **9 passed** (termasuk skenario F lewat tombol Produce All di halaman Edit).
+- Suite penuh `plugins/webkul/manufacturing/tests`: **122 passed (432 assertions)**.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

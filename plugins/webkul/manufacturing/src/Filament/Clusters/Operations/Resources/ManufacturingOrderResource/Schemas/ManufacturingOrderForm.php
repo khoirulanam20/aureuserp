@@ -3,6 +3,7 @@
 namespace Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Schemas;
 
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
@@ -201,6 +202,13 @@ class ManufacturingOrderForm
                                     ->placeholder('—')
                                     ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 static::getQuantityUomField(),
+                                TextEntry::make('milling_loss')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.milling-loss'))
+                                    ->state(fn (Get $get): string => Number::format(
+                                        static::sumComponentQuantity($get) - (float) ($get('quantity') ?: 0),
+                                        maxPrecision: 4,
+                                    ))
+                                    ->visible(fn (Get $get): bool => static::usesActualQuantity($get)),
                                 Select::make('bill_of_material_id')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.bill-of-material'))
                                     ->relationship(
@@ -316,10 +324,12 @@ class ManufacturingOrderForm
                         Tab::make(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.title'))
                             ->hidden(! ManufacturingOrderResource::getOperationSettings()->enable_byproducts)
                             ->schema([
+                                static::getActualByproductsRepeater(),
                                 RepeatableEntry::make('by_products_preview')
                                     ->hiddenLabel()
                                     ->contained(false)
-                                    ->visible(fn (Get $get, ?Order $record): bool => static::getByproductsPreviewRows($get, $record) !== [])
+                                    ->visible(fn (Get $get, ?Order $record): bool => ! static::isEditingActualQuantities($get, $record)
+                                        && static::getByproductsPreviewRows($get, $record) !== [])
                                     ->state(fn (Get $get, ?Order $record): array => static::getByproductsPreviewRows($get, $record))
                                     ->table([
                                         InfolistTableColumn::make('product')
@@ -346,7 +356,8 @@ class ManufacturingOrderForm
                                     ]),
                                 TextEntry::make('by_products_process_note')
                                     ->hiddenLabel()
-                                    ->visible(fn (Get $get, ?Order $record): bool => static::getByproductsPreviewRows($get, $record) === [])
+                                    ->visible(fn (Get $get, ?Order $record): bool => ! static::isEditingActualQuantities($get, $record)
+                                        && static::getByproductsPreviewRows($get, $record) === [])
                                     ->state(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.process-note')),
                             ]),
                         Tab::make(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.miscellaneous.title'))
@@ -494,6 +505,10 @@ class ManufacturingOrderForm
 
         $set('rawMaterialMoves', static::getComponentRepeaterState($billOfMaterial, $effectiveQuantity));
 
+        $set('actual_byproducts', $billOfMaterial->uses_actual_quantity
+            ? static::getActualByproductsState($billOfMaterial, $effectiveQuantity)
+            : []);
+
         $set('workOrders', static::getWorkOrderRepeaterState(
             $billOfMaterial,
             $product ?? $billOfMaterial->product,
@@ -539,6 +554,10 @@ class ManufacturingOrderForm
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
                     $product = Product::query()->withTrashed()->find($get('product_id'));
 
+                    if ($billOfMaterial?->uses_actual_quantity) {
+                        return;
+                    }
+
                     static::applyBillOfMaterialDefaults(
                         $set,
                         $billOfMaterial,
@@ -547,6 +566,9 @@ class ManufacturingOrderForm
                         $get('uom_id'),
                     );
                 })
+                ->rules([
+                    fn (Get $get): Closure => static::actualOutputWithinInputRule($get),
+                ])
                 ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
                 ->prefix(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT ? '/' : null)
                 ->required()
@@ -562,7 +584,7 @@ class ManufacturingOrderForm
                 ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
 
-                    if (! $billOfMaterial) {
+                    if (! $billOfMaterial || $billOfMaterial->uses_actual_quantity) {
                         return;
                     }
 
@@ -1190,6 +1212,122 @@ class ManufacturingOrderForm
             ->all();
     }
 
+    private static function getActualByproductsRepeater(): Repeater
+    {
+        return Repeater::make('actual_byproducts')
+            ->hiddenLabel()
+            ->defaultItems(0)
+            ->addable(false)
+            ->deletable(false)
+            ->reorderable(false)
+            ->compact()
+            ->visible(fn (Get $get, ?Order $record): bool => static::isEditingActualQuantities($get, $record))
+            ->afterStateHydrated(function (Repeater $component, Get $get, ?Order $record): void {
+                if (filled($component->getState())) {
+                    return;
+                }
+
+                $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
+
+                if ($billOfMaterial) {
+                    $component->state(static::getActualByproductsState($billOfMaterial, (float) ($get('quantity') ?: 0), $record));
+                }
+            })
+            ->table([
+                RepeaterTableColumn::make('product')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.product')),
+                RepeaterTableColumn::make('to_produce')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.to-produce')),
+                RepeaterTableColumn::make('uom')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.uom')),
+            ])
+            ->schema([
+                Hidden::make('byproduct_id'),
+                TextEntry::make('product')
+                    ->hiddenLabel(),
+                TextInput::make('to_produce')
+                    ->hiddenLabel()
+                    ->numeric()
+                    ->minValue(0)
+                    ->step('0.0001')
+                    ->live(onBlur: true)
+                    ->required(),
+                TextEntry::make('uom')
+                    ->hiddenLabel()
+                    ->placeholder('—'),
+            ]);
+    }
+
+    /**
+     * By-product rows the user can weigh in: the order's own by-product moves when they exist,
+     * otherwise the bill of material ratio as a starting value.
+     *
+     * @return array<string, array{byproduct_id: int, product: ?string, to_produce: float, uom: ?string}>
+     */
+    private static function getActualByproductsState(BillOfMaterial $billOfMaterial, float $quantity, ?Order $record = null): array
+    {
+        $existingMoves = $record?->finishedMoves->whereNotNull('byproduct_id')->keyBy('byproduct_id') ?? collect();
+
+        $quantityMultiplier = $billOfMaterial->getQuantityMultiplier($quantity);
+
+        return $billOfMaterial->byproducts()
+            ->with(['product', 'uom'])
+            ->get()
+            ->mapWithKeys(fn ($byproduct): array => ["byproduct-{$byproduct->id}" => [
+                'byproduct_id' => $byproduct->id,
+                'product'      => $byproduct->product?->name,
+                'to_produce'   => round((float) ($existingMoves->get($byproduct->id)?->product_uom_qty ?? $byproduct->quantity * $quantityMultiplier), 4),
+                'uom'          => $byproduct->uom?->name,
+            ]])
+            ->all();
+    }
+
+    private static function usesActualQuantity(Get $get): bool
+    {
+        $billOfMaterialId = $get('bill_of_material_id');
+
+        return filled($billOfMaterialId)
+            && (bool) BillOfMaterial::query()->withTrashed()->whereKey($billOfMaterialId)->value('uses_actual_quantity');
+    }
+
+    private static function isEditingActualQuantities(Get $get, ?Order $record): bool
+    {
+        return (! $record || $record->state === ManufacturingOrderState::DRAFT)
+            && static::usesActualQuantity($get);
+    }
+
+    private static function sumComponentQuantity(Get $get): float
+    {
+        return (float) collect($get('rawMaterialMoves') ?? [])
+            ->sum(fn (array $move): float => (float) ($move['product_uom_qty'] ?? 0));
+    }
+
+    /**
+     * Weighed output (main product plus by-products) may not exceed the weighed components.
+     *
+     * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs; convert per line if mixed UoMs appear.
+     */
+    private static function actualOutputWithinInputRule(Get $get): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+            if (! static::usesActualQuantity($get)) {
+                return;
+            }
+
+            $input = static::sumComponentQuantity($get);
+
+            $output = (float) $value + (float) collect($get('actual_byproducts') ?? [])
+                ->sum(fn (array $row): float => (float) ($row['to_produce'] ?? 0));
+
+            if (round($output - $input, 4) > 0) {
+                $fail(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
+                    'output' => Number::format($output, maxPrecision: 4),
+                    'input'  => Number::format($input, maxPrecision: 4),
+                ]));
+            }
+        };
+    }
+
     private static function getComponentRepeaterState(BillOfMaterial $billOfMaterial, float $quantity): array
     {
         $quantityMultiplier = $billOfMaterial->getQuantityMultiplier($quantity);
@@ -1257,7 +1395,7 @@ class ManufacturingOrderForm
         array $rawMaterialMoves,
         array $workOrders,
     ): void {
-        if (! $billOfMaterial) {
+        if (! $billOfMaterial || $billOfMaterial->uses_actual_quantity) {
             return;
         }
 

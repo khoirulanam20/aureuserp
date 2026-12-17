@@ -1,0 +1,231 @@
+<?php
+
+use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\NotificationMailbox;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\URL;
+use Livewire\Livewire;
+use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Manufacturing\Enums\ManufacturingOrderState;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
+use Webkul\Manufacturing\Models\Lot;
+use Webkul\Manufacturing\Models\Order;
+use Webkul\Manufacturing\Settings\OperationSettings;
+use Webkul\PluginManager\Models\Plugin;
+use Webkul\PluginManager\Package;
+
+require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
+require_once __DIR__.'/../../../../inventories/tests/Helpers/InventoryHelper.php';
+require_once __DIR__.'/../../Helpers/ManufacturingHelper.php';
+
+beforeEach(function () {
+    TestBootstrapHelper::ensurePluginInstalled('inventories');
+    TestBootstrapHelper::ensurePluginInstalled('manufacturing');
+
+    foreach (['inventories', 'manufacturing'] as $plugin) {
+        DB::table('plugins')->updateOrInsert(
+            ['name' => $plugin],
+            ['is_installed' => true, 'is_active' => true, 'updated_at' => now()],
+        );
+    }
+
+    Package::$plugins = Plugin::all()->keyBy('name');
+
+    URL::resolveMissingNamedRoutesUsing(fn () => '#');
+
+    ManufacturingHelper::actingAsAdmin();
+
+    $operationSettings = settings(OperationSettings::class);
+    $operationSettings->enable_byproducts = true;
+    $operationSettings->save();
+
+    $this->warehouse = InventoryHelper::warehouse();
+    $this->stock = $this->warehouse->lotStockLocation;
+
+    $this->ground = ManufacturingHelper::product(['name' => 'Hasil Giling', 'tracking' => ProductTracking::LOT]);
+    $this->charcoal = ManufacturingHelper::product(['name' => 'Arang', 'tracking' => ProductTracking::LOT]);
+    $this->ash = ManufacturingHelper::product(['name' => 'Abu', 'tracking' => ProductTracking::LOT]);
+    $this->mogolan = ManufacturingHelper::product(['name' => 'Mogolan', 'tracking' => ProductTracking::LOT]);
+
+    $this->bom = ManufacturingHelper::bom($this->ground, [[$this->charcoal, 1]], [
+        'operation_type_id'    => $this->warehouse->manu_type_id,
+        'uses_actual_quantity' => true,
+    ]);
+
+    $this->ashByproduct = ManufacturingHelper::byproduct($this->bom, $this->ash, 0.1);
+    $this->mogolanByproduct = ManufacturingHelper::byproduct($this->bom, $this->mogolan, 0.05);
+});
+
+/**
+ * Create form with the milling product picked and its actual-quantity BoM applied.
+ */
+function millingForm(object $test): mixed
+{
+    return Livewire::test(CreateManufacturingOrder::class)
+        ->fillForm([
+            'product_id'          => $test->ground->id,
+            'bill_of_material_id' => $test->bom->id,
+        ]);
+}
+
+/**
+ * Types the weighed numbers into the create form.
+ */
+function weigh(object $test, mixed $component, float $charcoal, float $ground, ?float $ash, ?float $mogolan): mixed
+{
+    $componentKey = array_key_first($component->get('data.rawMaterialMoves'));
+
+    return $component
+        ->set("data.rawMaterialMoves.{$componentKey}.product_uom_qty", $charcoal)
+        ->set('data.quantity', $ground)
+        ->set('data.actual_byproducts.byproduct-'.$test->ashByproduct->id.'.to_produce', $ash)
+        ->set('data.actual_byproducts.byproduct-'.$test->mogolanByproduct->id.'.to_produce', $mogolan);
+}
+
+it('keeps the ratio for a bill of material without actual quantity', function () {
+    $this->bom->update(['uses_actual_quantity' => false]);
+
+    $component = millingForm($this)->set('data.quantity', 3);
+
+    expect((float) collect($component->get('data.rawMaterialMoves'))->first()['product_uom_qty'])->toBe(3.0)
+        ->and($component->get('data.actual_byproducts'))->toBeEmpty();
+});
+
+it('does not rescale components when the milled quantity changes', function () {
+    $component = millingForm($this);
+
+    $key = array_key_first($component->get('data.rawMaterialMoves'));
+
+    $component
+        ->set("data.rawMaterialMoves.{$key}.product_uom_qty", 100)
+        ->set('data.quantity', 80)
+        ->assertSet("data.rawMaterialMoves.{$key}.product_uom_qty", 100)
+        ->assertSee('Milling Loss');
+});
+
+it('stores the weighed quantities, zero included, on the order moves', function () {
+    weigh($this, millingForm($this), charcoal: 100, ground: 80, ash: 12, mogolan: 0)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $order = Order::query()->latest('id')->firstOrFail();
+
+    $finished = $order->finishedMoves->keyBy('product_id');
+
+    expect((float) $order->quantity)->toBe(80.0)
+        ->and((float) $order->rawMaterialMoves->first()->product_uom_qty)->toBe(100.0)
+        ->and((float) $finished[$this->ground->id]->product_uom_qty)->toBe(80.0)
+        ->and((float) $finished[$this->ash->id]->product_uom_qty)->toBe(12.0)
+        ->and((float) $finished[$this->mogolan->id]->product_uom_qty)->toBe(0.0);
+});
+
+it('reloads weighed by-products on edit and saves the corrected numbers', function () {
+    $order = ManufacturingHelper::order($this->warehouse, $this->ground, $this->bom, 80);
+    $order->rawMaterialMoves->first()->update(['product_uom_qty' => 100]);
+    $order->applyActualByproductQuantities([
+        ['byproduct_id' => $this->ashByproduct->id, 'to_produce' => 12],
+        ['byproduct_id' => $this->mogolanByproduct->id, 'to_produce' => 3],
+    ]);
+
+    $ashPath = 'data.actual_byproducts.byproduct-'.$this->ashByproduct->id.'.to_produce';
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->assertSet($ashPath, 12.0)
+        ->set($ashPath, 7)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $order->refresh()->finishedMoves->firstWhere('byproduct_id', $this->ashByproduct->id)->product_uom_qty)->toBe(7.0);
+});
+
+it('rejects output heavier than the charcoal consumed', function () {
+    weigh($this, millingForm($this), charcoal: 100, ground: 80, ash: 15, mogolan: 6)
+        ->call('create')
+        ->assertHasFormErrors(['quantity']);
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('rejects an empty by-product quantity', function () {
+    weigh($this, millingForm($this), charcoal: 100, ground: 80, ash: null, mogolan: 0)
+        ->call('create')
+        ->assertHasFormErrors(['actual_byproducts.byproduct-'.$this->ashByproduct->id.'.to_produce' => 'required']);
+});
+
+it('produces the milled product, ash and mogolan under the charcoal lot', function () {
+    $charcoalLot = InventoryHelper::lot($this->charcoal, 'ARANG-001');
+
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 100, $charcoalLot->id);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->ground, $this->bom, 80);
+    $order->update(['producing_lot_id' => null]);
+
+    $order->rawMaterialMoves->first()->update(['product_uom_qty' => 100]);
+    $order->applyActualByproductQuantities([
+        ['byproduct_id' => $this->ashByproduct->id, 'to_produce' => 12],
+        ['byproduct_id' => $this->mogolanByproduct->id, 'to_produce' => 5],
+    ]);
+
+    ManufacturingHelper::confirm($order);
+
+    $order->refresh()->setQuantities();
+
+    ManufacturingHelper::produce($order, 80);
+
+    $lotOf = fn ($product) => Lot::query()->where('product_id', $product->id)->pluck('name')->all();
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and($order->producingLot->name)->toBe('ARANG-001')
+        ->and($lotOf($this->ground))->toBe(['ARANG-001'])
+        ->and($lotOf($this->ash))->toBe(['ARANG-001'])
+        ->and($lotOf($this->mogolan))->toBe(['ARANG-001'])
+        ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(80.0)
+        ->and(InventoryHelper::onHand($this->ash, $this->stock))->toBe(12.0)
+        ->and(InventoryHelper::onHand($this->mogolan, $this->stock))->toBe(5.0);
+});
+
+it('stops Produce All on the edit page when the charcoal comes from two lots', function () {
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 50, InventoryHelper::lot($this->charcoal, 'ARANG-UJI-02')->id);
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 50, InventoryHelper::lot($this->charcoal, 'ARANG-UJI-03')->id);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->ground, $this->bom, 80);
+    $order->update(['producing_lot_id' => null]);
+    $order->rawMaterialMoves->first()->update(['product_uom_qty' => 100]);
+
+    ManufacturingHelper::confirm($order);
+
+    expect($order->refresh()->rawMaterialMoves->first()->lines->pluck('lot.name')->sort()->values()->all())
+        ->toBe(['ARANG-UJI-02', 'ARANG-UJI-03']);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction('done');
+
+    app(NotificationMailbox::class)->flush();
+
+    $notifications = new Notifications;
+    $notifications->mount();
+    $notifications->pullNotificationsFromSession();
+
+    expect($notifications->notifications->map->getBody()->implode(' '))
+        ->toContain('must consume a single lot')
+        ->toContain('ARANG-UJI-02, ARANG-UJI-03')
+        ->and($order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
+        ->and($order->producing_lot_id)->toBeNull()
+        ->and(Lot::query()->where('product_id', $this->ground->id)->count())->toBe(0);
+});
+
+it('refuses a milling order whose charcoal comes from two lots', function () {
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 50, InventoryHelper::lot($this->charcoal, 'ARANG-001')->id);
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 50, InventoryHelper::lot($this->charcoal, 'ARANG-002')->id);
+
+    $order = ManufacturingHelper::order($this->warehouse, $this->ground, $this->bom, 80);
+    $order->update(['producing_lot_id' => null]);
+
+    $order->rawMaterialMoves->first()->update(['product_uom_qty' => 100]);
+
+    ManufacturingHelper::confirm($order);
+
+    expect(fn () => $order->refresh()->generateLot())
+        ->toThrow(Exception::class, 'ARANG-001, ARANG-002');
+});

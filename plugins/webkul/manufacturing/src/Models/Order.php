@@ -1195,19 +1195,77 @@ class Order extends Model
 
     public function generateLot()
     {
-        $name = LotNumberService::next($this->company, $this->product);
+        $componentLotName = $this->billOfMaterial?->uses_actual_quantity ? $this->componentLotName() : null;
 
         $this->update([
-            'producing_lot_id' => Lot::create([
-                'product_id' => $this->product_id,
-                'company_id' => $this->company_id,
-                'name'       => $name,
-            ])->id,
+            'producing_lot_id' => $componentLotName
+                ? $this->lotNamedFor($componentLotName, $this->product_id)->id
+                : Lot::create([
+                    'product_id' => $this->product_id,
+                    'company_id' => $this->company_id,
+                    'name'       => LotNumberService::next($this->company, $this->product),
+                ])->id,
         ]);
 
         if ($this->product->tracking === ProductTracking::SERIAL) {
             $this->setQuantityProducing();
         }
+    }
+
+    /**
+     * The one lot consumed by this order's components; an actual-quantity order is one lot.
+     */
+    public function componentLotName(): ?string
+    {
+        $lotNames = $this->rawMaterialMoves()
+            ->with('lines.lot')
+            ->get()
+            ->flatMap->lines
+            ->pluck('lot.name')
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($lotNames->count() > 1) {
+            throw new \Exception(__('manufacturing::system.order.multiple-component-lots', [
+                'lots' => $lotNames->implode(', '),
+            ]));
+        }
+
+        return $lotNames->first();
+    }
+
+    /**
+     * Lots belong to one product, so each output product carries its own lot under the same name.
+     */
+    public function lotNamedFor(string $name, int $productId): Lot
+    {
+        return Lot::query()->firstOrCreate([
+            'name'       => $name,
+            'product_id' => $productId,
+            'company_id' => $this->company_id,
+        ]);
+    }
+
+    /**
+     * Store weighed by-product quantities on a draft actual-quantity order.
+     *
+     * @param  array<array-key, array{byproduct_id: int|string, to_produce: float|string}>  $rows
+     */
+    public function applyActualByproductQuantities(array $rows): void
+    {
+        if ($this->state !== ManufacturingOrderState::DRAFT || ! $this->billOfMaterial?->uses_actual_quantity) {
+            return;
+        }
+
+        $quantities = collect($rows)->pluck('to_produce', 'byproduct_id');
+
+        $this->finishedMoves()
+            ->whereIn('byproduct_id', $quantities->keys()->all())
+            ->get()
+            ->each(fn (Move $move) => $move->update([
+                'product_uom_qty' => (float) $quantities->get($move->byproduct_id),
+            ]));
     }
 
     public function getConsumptionIssues(): array

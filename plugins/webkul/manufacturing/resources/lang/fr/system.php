@@ -36,6 +36,7 @@ return [
         'serial-number-already-produced'           => 'Ce numéro de série pour le produit :product a déjà été produit',
         'byproduct-serial-number-already-produced' => 'Le numéro de série :number utilisé pour le sous-produit :product a déjà été produit',
         'component-serial-number-consumed'         => 'Le numéro de série :number utilisé pour le composant :component a déjà été consommé',
+        'multiple-component-lots'                  => 'Cet ordre de fabrication utilise des quantités réelles et doit consommer un seul lot, mais ses composants en utilisent plusieurs : :lots',
         'components-availability'                  => [
             'available'     => 'Disponible',
             'not-available' => 'Non disponible',

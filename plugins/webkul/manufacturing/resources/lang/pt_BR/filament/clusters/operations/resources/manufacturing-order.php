@@ -23,6 +23,8 @@ return [
                     'to-produce'             => 'A produzir',
                     'to-produce-placeholder' => 'Pré-visualização da imagem',
                     'uom-placeholder'        => 'Unidade de medida',
+                    'milling-loss'           => 'Perda de moagem',
+                    'output-exceeds-input'   => 'A produção (:output) não pode exceder os componentes consumidos (:input).',
                 ],
                 'bill-of-material-change' => [
                     'heading'     => 'Alterar a lista de materiais?',

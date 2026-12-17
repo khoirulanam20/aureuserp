@@ -23,6 +23,8 @@ return [
                     'to-produce'             => 'للإنتاج',
                     'to-produce-placeholder' => 'معاينة الصورة',
                     'uom-placeholder'        => 'وحدة القياس',
+                    'milling-loss'           => 'فاقد الطحن',
+                    'output-exceeds-input'   => 'لا يمكن أن يتجاوز الناتج (:output) المكونات المستهلكة (:input).',
                 ],
                 'bill-of-material-change' => [
                     'heading'     => 'تغيير قائمة المواد؟',

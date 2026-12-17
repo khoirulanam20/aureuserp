@@ -36,6 +36,7 @@ return [
         'serial-number-already-produced'           => 'This serial number for product :product has already been produced',
         'byproduct-serial-number-already-produced' => 'The serial number :number used for byproduct :product has already been produced',
         'component-serial-number-consumed'         => 'The serial number :number used for component :component has already been consumed',
+        'multiple-component-lots'                  => 'This manufacturing order uses actual quantities and must consume a single lot, but its components use several: :lots',
         'components-availability'                  => [
             'available'     => 'Available',
             'not-available' => 'Not Available',

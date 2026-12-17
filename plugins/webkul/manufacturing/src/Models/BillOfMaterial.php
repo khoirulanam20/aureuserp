@@ -33,6 +33,7 @@ class BillOfMaterial extends Model
         'type',
         'ready_to_produce',
         'consumption',
+        'uses_actual_quantity',
         'quantity',
         'allow_operation_dependencies',
         'produce_delay',
@@ -51,6 +52,7 @@ class BillOfMaterial extends Model
         'consumption'                  => BillOfMaterialConsumption::class,
         'quantity'                     => 'decimal:4',
         'allow_operation_dependencies' => 'boolean',
+        'uses_actual_quantity'         => 'boolean',
         'produce_delay'                => 'integer',
         'days_to_prepare_mo'           => 'integer',
     ];

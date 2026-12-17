@@ -12,6 +12,8 @@ return [
                 'fields' => [
                     'reference'             => 'Référence',
                     'reference-placeholder' => 'ex. BOM-001',
+                    'actual-quantity'       => 'Quantité réelle',
+                    'actual-quantity-help'  => 'La quantité, À consommer et À produire des ordres de fabrication sont saisis à partir de la pesée réelle au lieu d\'être calculés depuis cette recette.',
                     'product'               => 'Produit',
                     'product-variant'       => 'Variante de produit',
                     'quantity'              => 'Quantité',

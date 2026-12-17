@@ -12,6 +12,8 @@ return [
                 'fields' => [
                     'reference'             => 'Reference',
                     'reference-placeholder' => 'eg. BOM-001',
+                    'actual-quantity'       => 'Actual quantity',
+                    'actual-quantity-help'  => 'Quantity, To Consume and To Produce on manufacturing orders are entered from actual weighing instead of being scaled from this recipe.',
                     'product'               => 'Product',
                     'product-variant'       => 'Product Variant',
                     'quantity'              => 'Quantity',

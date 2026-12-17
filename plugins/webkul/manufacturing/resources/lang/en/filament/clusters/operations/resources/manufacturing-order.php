@@ -23,6 +23,8 @@ return [
                     'to-produce'             => 'To Produce',
                     'to-produce-placeholder' => 'Image preview',
                     'uom-placeholder'        => 'UoM',
+                    'milling-loss'           => 'Milling Loss',
+                    'output-exceeds-input'   => 'Output (:output) cannot exceed the components consumed (:input).',
                 ],
                 'bill-of-material-change' => [
                     'heading'     => 'Change Bill of Material?',

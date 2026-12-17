@@ -3,6 +3,7 @@
 namespace Webkul\Manufacturing\Services;
 
 use Webkul\Inventory\Enums\MoveState;
+use Webkul\Inventory\Enums\ProductTracking;
 use Webkul\Inventory\Facades\Inventory as InventoryFacade;
 use Webkul\Manufacturing\Enums\WorkOrderState;
 use Webkul\Manufacturing\Models\Move;
@@ -69,6 +70,28 @@ class ProductionRecorder
                 $move->lines->each->update(['lot_id' => $order->producing_lot_id]);
             }
         }
+
+        $this->stampByproductLots($order);
+    }
+
+    /**
+     * Actual-quantity orders are one lot: tracked by-products carry the main product's lot name.
+     */
+    protected function stampByproductLots(Order $order): void
+    {
+        if (! $order->producing_lot_id || ! $order->billOfMaterial?->uses_actual_quantity) {
+            return;
+        }
+
+        $order->finishedMoves
+            ->filter(fn (Move $move) => $move->byproduct_id
+                && $move->product->tracking !== ProductTracking::QTY
+                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
+            ->each(function (Move $move) use ($order): void {
+                $lotId = $order->lotNamedFor($order->producingLot->name, $move->product_id)->id;
+
+                $move->lines->each->update(['lot_id' => $lotId]);
+            });
     }
 
     protected function backfillWorkOrderDurations(Order $order): void
