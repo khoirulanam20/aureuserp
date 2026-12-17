@@ -96,6 +96,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                 '2026_12_16_000001_create_manufacture_route_for_existing_warehouses',
                 '2026_12_16_000001_seed_manufacturing_batch_category_sequences',
                 '2026_12_17_000001_add_uses_actual_quantity_to_manufacturing_bills_of_materials_table',
+                '2026_12_17_000003_add_weighing_approval_to_manufacturing_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([

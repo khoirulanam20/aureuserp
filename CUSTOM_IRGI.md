@@ -724,6 +724,103 @@ Pengujian manual singkat:
 
 ---
 
+## 6. ERP-76 — Approval timbangan MO giling
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Settings → Roles
+**Tanggal:** 2026-12-17
+
+### 6.1 Latar belakang
+
+Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok serta hitungan susut (ERP-75). Belum ada pihak yang bertanggung jawab atas angka tersebut. Persetujuan dibuat untuk **pertanggungjawaban**, bukan untuk menolak atau menahan MO.
+
+### 6.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| MO mana yang kena | MO dengan BoM ber-toggle **Actual quantity** (bukan Cancel) |
+| Izin | Tiga izin di Role: `fill_weighing` (isi), `approve_weighing_milling` (SPV Giling), `approve_weighing_raw_material` (SPV Bahan Baku). SPV giling: isi + setujui giling. SPV bahan baku: setujui bahan baku |
+| Field yang dikunci | `Quantity`, `To Consume` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
+| Kapan terkunci | Setelah **kedua** persetujuan ada, atau user tidak punya izin isi. Hanya berlaku saat Draft; setelah Confirm field memang sudah terkunci |
+| Satu orang dua tanda | Tidak boleh |
+| Buka persetujuan | Tiap pihak hanya membuka tandanya sendiri. Field terbuka lagi |
+| Angka berubah setelah ada persetujuan | Semua persetujuan dihapus otomatis saat Save + catatan Chatter |
+| Confirm / Produce | Tidak menunggu persetujuan |
+| Setelah Done | Koreksi lewat Adjust Output (ERP-61, belum dibuat). ERP-61 cukup memanggil `Order::resetWeighingApproval()` |
+
+### 6.3 Before / After
+
+| | Before | After (MO giling) |
+|---|---|---|
+| Header Edit/View | — | Tombol **Raw Material Supervisor** dan **Milling Supervisor** dengan badge Pending/Approved; tooltip nama + waktu |
+| Klik tombol (belum setuju, punya izin) | — | Modal konfirmasi → tersetujui |
+| Klik tombol (tanda sendiri) | — | Modal **Reopen approval** → tanda dihapus |
+| Tanpa izin isi | Bisa edit angka draft | Angka read-only |
+| Dua persetujuan lengkap | — | Angka read-only untuk semua |
+| Save dengan angka berubah | — | Persetujuan yang ada dihapus |
+| Chatter | — | Note tiap Approve, Reopen, dan reset otomatis (nama + waktu dari author note) |
+| Approve saat angka di form belum di-Save | — | Ditolak: *Save your changes first*, angka di layar tetap |
+
+### 6.4 Cara kerja (teknis)
+
+1. **Kolom** `milling_approved_by/at`, `raw_material_approved_by/at` di `manufacturing_orders` (tidak di `$fillable`, diisi lewat `forceFill`, jadi tidak bisa diset dari form).
+2. **Migrasi** yang sama membuat ketiga izin (guard `web`, nama format Shield `fill_weighing_manufacturing_manufacturing::order` dst., supaya tampil di halaman Roles) dan memberikannya ke role default (Admin), supaya admin lama tetap bisa mengisi angka.
+3. **`Order`**: `needsWeighingApproval()`, `isWeighingApproved()`, `canApproveWeighing()`, `canRevokeWeighing()`, `approveWeighing()`, `revokeWeighing()`, `resetWeighingApproval()`, `weighingSnapshot()`.
+4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `product_uom_qty` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
+5. **Header**: `WeighingApprovalAction::forSlot('raw_material'|'milling')` di halaman Edit dan View. Yang disetujui adalah angka yang **tersimpan**. Kalau angka timbangan di form berbeda dari yang tersimpan (belum Save), Approve ditolak dengan notifikasi *Save your changes first* dan angka di layar tidak diubah.
+6. **Reset**: `EditManufacturingOrder::beforeSave()` menyimpan `weighingSnapshot()`, `afterSave()` membandingkan dan memanggil `resetWeighingApproval()` bila berbeda.
+
+### 6.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_17_000003_add_weighing_approval_to_manufacturing_orders_table.php` | **Baru**: 4 kolom + 3 izin untuk role default |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/config/filament-shield.php` | 3 izin baru di `ManufacturingOrderResource` |
+| 4 | `plugins/webkul/manufacturing/src/Policies/OrderPolicy.php` | `fillWeighing`, `approveWeighingMilling`, `approveWeighingRawMaterial` |
+| 5 | `plugins/webkul/manufacturing/src/Models/Order.php` | Relasi approver + method approval |
+| 6 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Actions/WeighingApprovalAction.php` | **Baru**: tombol approval per pihak |
+| 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php`, `ViewManufacturingOrder.php` | Tombol di header; reset saat angka berubah (Edit) |
+| 8 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | `isWeighingLocked()` pada field timbangan |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/system.php` + `filament/clusters/operations/actions/weighing-approval.php` | Teks Chatter, nama pihak, modal (file action **baru**) |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 8 test |
+
+### 6.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | SPV Giling setuju, lalu SPV Bahan Baku setuju | Field masih terbuka setelah tanda pertama; terkunci setelah kedua; 2 note Chatter |
+| 2 | User tanpa izin isi | Quantity read-only |
+| 3 | User dengan kedua izin setuju sebagai giling | Tombol bahan baku disabled |
+| 4 | SPV Bahan Baku setuju lalu buka lagi | Tanda bahan baku kosong, tanda giling tetap, note "reopened", field terbuka |
+| 5 | Save tanpa perubahan / Quantity 80 → 75 | Tanpa perubahan: persetujuan tetap. Berubah: persetujuan dihapus + note |
+| 6 | Confirm tanpa persetujuan | MO Confirmed |
+| 7 | BoM tanpa Actual quantity | Tombol tidak tampil |
+| 8 | Quantity / abu diubah tanpa Save lalu Approve | Ditolak, notifikasi *Save your changes first*, angka di form tetap, belum tersetujui |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate`.
+2. **Settings → Roles**: beri role SPV Giling izin *Fill Weighing* + *Approve Weighing Milling*, role SPV Bahan Baku izin *Approve Weighing Raw Material* (di bagian Manufacturing Order).
+3. Login SPV Giling → buka MO giling draft → isi angka → **Save** → klik **Milling Supervisor** → Approve.
+4. Login SPV Bahan Baku → buka MO yang sama → angka read-only → klik **Raw Material Supervisor** → Approve. Cek Chatter.
+5. Klik lagi tombol sendiri → **Reopen approval** → angka bisa diedit SPV Giling lagi.
+
+### 6.7 Batasan / di luar cakupan
+
+- Koreksi setelah Done menunggu ERP-61; pengait `resetWeighingApproval()` sudah ada.
+- MO dibuat dari Sales Order (ERP-59) atau halaman Create tidak dicek izin isi; penguncian berlaku di halaman Edit.
+- Instalasi yang sudah jalan: izin baru otomatis diberikan ke role Admin lewat migrasi; role lain diatur manual.
+
+### 6.8 Hasil test terakhir
+
+- `ManufacturingOrderWeighingApprovalTest`: **8 passed (111 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **137 passed (576 assertions)**.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
