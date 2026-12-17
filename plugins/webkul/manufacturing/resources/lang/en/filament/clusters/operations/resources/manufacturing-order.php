@@ -7,6 +7,10 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Total loss above limit',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'General',
@@ -23,7 +27,8 @@ return [
                     'to-produce'             => 'To Produce',
                     'to-produce-placeholder' => 'Image preview',
                     'uom-placeholder'        => 'UoM',
-                    'milling-loss'           => 'Milling Loss',
+                    'process-loss'           => 'Process Loss',
+                    'total-loss'             => 'Total Loss',
                     'output-exceeds-input'   => 'Output (:output) cannot exceed the components consumed (:input).',
                 ],
                 'bill-of-material-change' => [

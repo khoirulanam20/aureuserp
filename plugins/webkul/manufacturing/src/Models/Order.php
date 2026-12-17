@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Number;
 use Webkul\Chatter\Traits\HasChatter;
 use Webkul\Chatter\Traits\HasLogActivity;
 use Webkul\Field\Traits\HasCustomFields;
@@ -32,6 +33,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkOrderProductionAvailability;
 use Webkul\Manufacturing\Enums\WorkOrderState;
 use Webkul\Manufacturing\Services\LotNumberService;
+use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Sale\Models\Order as SaleOrder;
 use Webkul\Security\Models\User;
@@ -1245,6 +1247,97 @@ class Order extends Model
             'product_id' => $productId,
             'company_id' => $this->company_id,
         ]);
+    }
+
+    /**
+     * The actual-quantity order that produced the lot this order consumes, e.g. the milling order behind a briquette order.
+     */
+    public function upstreamActualOrder(): ?self
+    {
+        $lotIds = $this->rawMaterialMoves()
+            ->with('lines')
+            ->get()
+            ->flatMap->lines
+            ->pluck('lot_id')
+            ->filter()
+            ->unique();
+
+        if ($lotIds->isEmpty()) {
+            return null;
+        }
+
+        return static::query()
+            ->whereKeyNot($this->getKey())
+            ->whereIn('producing_lot_id', $lotIds->all())
+            ->where('state', '!=', ManufacturingOrderState::CANCEL)
+            ->whereHas('billOfMaterial', fn ($query) => $query->where('uses_actual_quantity', true))
+            ->first();
+    }
+
+    /**
+     * Loss from the upstream order's raw input down to this order's output, for one lot.
+     *
+     * ponytail: one level upstream and one UoM (kg); walk further up or convert UoMs if longer chains appear.
+     *
+     * @return array{lot: ?string, input: float, loss: float, percent: float}|null
+     */
+    public function totalLoss(): ?array
+    {
+        if (! $this->billOfMaterial?->uses_actual_quantity || ! $upstream = $this->upstreamActualOrder()) {
+            return null;
+        }
+
+        $input = (float) $upstream->rawMaterialMoves()->sum('quantity');
+
+        if ($input <= 0) {
+            return null;
+        }
+
+        $loss = $input - (float) $this->quantity;
+
+        return [
+            'lot'     => $upstream->producingLot?->name,
+            'input'   => $input,
+            'loss'    => $loss,
+            'percent' => $loss / $input * 100,
+        ];
+    }
+
+    /**
+     * Warning text when the total loss is above the configured limit, otherwise null.
+     */
+    public function totalLossWarning(): ?string
+    {
+        $totalLoss = $this->totalLoss();
+
+        $limit = (float) settings(OperationSettings::class)->max_total_loss_percent;
+
+        if (! $totalLoss || round($totalLoss['percent'], 2) <= $limit) {
+            return null;
+        }
+
+        $componentQuantity = (float) $this->rawMaterialMoves()->sum('product_uom_qty');
+
+        return __('manufacturing::system.order.total-loss-warning', [
+            'lot'          => $totalLoss['lot'] ?? '—',
+            'process_loss' => static::formatLoss($componentQuantity - (float) $this->quantity, $componentQuantity),
+            'total_loss'   => static::formatLoss($totalLoss['loss'], $totalLoss['input']),
+            'limit'        => Number::format($limit, maxPrecision: 2),
+        ]);
+    }
+
+    public function logTotalLossWarning(): void
+    {
+        if ($warning = $this->totalLossWarning()) {
+            $this->addMessage(['type' => 'note', 'body' => $warning]);
+        }
+    }
+
+    public static function formatLoss(float $loss, float $base): string
+    {
+        $percent = $base > 0 ? $loss / $base * 100 : 0;
+
+        return Number::format($loss, maxPrecision: 4).' kg ('.Number::format($percent, maxPrecision: 2).'%)';
     }
 
     /**

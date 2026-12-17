@@ -19,5 +19,10 @@ return [
             'label'       => 'Subprodutos',
             'helper-text' => 'Gerar subprodutos durante a produção (A + B → C + D).',
         ],
+
+        'max-total-loss-percent' => [
+            'label'       => 'Perda total máxima',
+            'helper-text' => 'Avisa na ordem de produção quando a perda da primeira entrada pesada até a produção ultrapassa esta porcentagem. A ordem ainda pode ser salva.',
+        ],
     ],
 ];

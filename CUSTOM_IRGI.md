@@ -635,6 +635,95 @@ Pengujian manual singkat:
 
 ---
 
+## 5. ERP-75 — Peringatan total susut di MO briket
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Manufacturing → Settings → Operations
+**Tanggal:** 2026-12-17
+
+### 5.1 Latar belakang
+
+Batas susut 25% berlaku dari **arang masuk sampai briket jadi**. Arang masuk tercatat di MO giling, briket jadi di MO briket, dan keduanya terhubung lewat lot (ERP-74: hasil giling memakai nama lot arang). Sebelumnya tidak ada yang menghitung susut total per lot, jadi lot yang susutnya berlebihan tidak terlihat.
+
+### 5.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Batas | Disimpan di **Settings → Operations** (`max_total_loss_percent`), nilai awal 25%. Admin bisa mengubah |
+| Di atas batas | Banner peringatan + satu baris di Chatter. MO tetap bisa disimpan, tanpa alasan wajib, tanpa approval |
+| MO briket khusus? | **Tidak.** Semua MO ber-toggle *Actual quantity* diperlakukan sama. Total Loss muncul hanya kalau lot komponennya dihasilkan MO ber-toggle lain (MO hulu). MO giling memakai arang beli → tidak punya hulu → tidak kena batas |
+| Label | "Milling Loss" diganti **Process Loss** (di MO giling = susut giling, di MO briket = susut oven). Tambahan **Total Loss** |
+| Kapan dihitung | Lot komponen baru ada setelah **Check Availability**. Sebelum itu Total Loss dan banner tidak tampil |
+| Kapan Chatter ditulis | Saat **Save** dan saat **Produce**, bila di atas batas. Tiap kejadian = satu baris |
+
+### 5.3 Before / After
+
+| | Before | After |
+|---|---|---|
+| Susut di form MO ber-toggle | Milling Loss, kg saja | Process Loss, kg + % |
+| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling − Quantity briket, kg + % |
+| Total Loss > batas | — | Banner di atas stepper status (lot, Total Loss, batas, Process Loss) |
+| Save / Produce di atas batas | — | Satu baris note di Chatter MO dengan teks yang sama |
+| Settings → Operations | 3 toggle | + field **Maximum Total Loss** (%) |
+
+### 5.4 Cara kerja (teknis)
+
+1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = Σ `quantity` raw-material move MO hulu − `quantity` MO ini, % terhadap arang masuk. Batas dibandingkan dengan `>` (25% pas tidak memicu).
+2. **MO hulu.** `Order::upstreamActualOrder()` mengambil `lot_id` dari move line komponen, lalu mencari MO lain (bukan cancel, BoM ber-toggle) dengan `producing_lot_id` tersebut. Lot dicocokkan per record (bukan nama), sehingga MO briket sendiri (lot briket bernama sama) tidak ikut terhitung.
+3. **Teks peringatan.** `Order::totalLossWarning()` mengembalikan teks atau null; dipakai banner (`Callout`) dan `Order::logTotalLossWarning()` (Chatter, `type = note`).
+4. **Hook.** `EditManufacturingOrder::afterSave()` dan akhir `ProductionRecorder::record()`.
+
+### 5.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/settings/2026_12_17_000002_add_max_total_loss_percent_to_manufacturing_operation_settings.php` | **Baru**: setting `max_total_loss_percent` = 25 |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan settings migration |
+| 3 | `plugins/webkul/manufacturing/src/Settings/OperationSettings.php` | Property `max_total_loss_percent` |
+| 4 | `plugins/webkul/manufacturing/src/Filament/Clusters/Settings/Pages/ManageOperations.php` | Field Maximum Total Loss (0–100, %) |
+| 5 | `plugins/webkul/manufacturing/src/Models/Order.php` | `upstreamActualOrder()`, `totalLoss()`, `totalLossWarning()`, `logTotalLossWarning()`, `formatLoss()` |
+| 6 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Banner `Callout`, Process Loss (ganti Milling Loss), Total Loss |
+| 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php` | Chatter saat Save |
+| 8 | `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | Chatter saat Produce |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/...` | Key `process-loss`, `total-loss`, `total-loss-warning.heading`, `system.order.total-loss-warning`, `max-total-loss-percent` (key `milling-loss` dihapus) |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php` | **Baru**: 5 test |
+| 11 | `.../tests/Feature/Filament/ManageOperationsSettingsTest.php`, `ManufacturingOrderActualQuantityTest.php` | +1 test setting; label Process Loss |
+
+### 5.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | MO giling arang 100 → giling 80 | Process Loss `20 kg (20%)`, tanpa Total Loss |
+| 2 | Lot ARANG-001: arang 100 → giling 80 → briket 70 | Total Loss `30 kg (30%)`, banner tampil, Save → 1 baris Chatter |
+| 3 | Sama, briket 78 | Total Loss `22 kg (22%)`, tanpa banner, tanpa Chatter |
+| 4 | Batas diubah ke 35%, briket 70 | Tanpa peringatan |
+| 5 | Produce MO briket 70 | 1 baris Chatter |
+| 6 | Settings page, isi 30 → Save | Tersimpan 30 |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate` (settings migration ikut jalan).
+2. **Manufacturing → Settings → Operations** → cek field **Maximum Total Loss** = 25.
+3. Jalankan alur ERP-74 untuk MO giling sampai Done (lot arang mis. `ARANG-001`).
+4. Buat MO briket (BoM briket ber-toggle *Actual quantity*, komponen hasil giling). Isi To Consume dan Quantity briket → Confirm → Check Availability (lot ARANG-001 ter-reserve).
+5. Buka MO briket: Process Loss dan Total Loss tampil di section General. Kalau Total Loss > batas, banner kuning tampil di atas stepper. **Save** → cek Chatter.
+
+### 5.7 Batasan / di luar cakupan
+
+- Satu tingkat hulu saja (giling → briket). Semua angka dianggap kg, tanpa konversi UoM (sama dengan ERP-74).
+- Tidak ada dedupe Chatter: Save berulang di atas batas = baris berulang.
+- Banner dan angka hanya di form Edit, tidak di halaman View.
+- Total Loss membaca `quantity` MO yang tersimpan. Di MO briket draft (belum reserve) tidak ada lot, jadi belum tampil.
+
+### 5.8 Hasil test terakhir
+
+- `ManufacturingOrderTotalLossTest` + `ManageOperationsSettingsTest` + `ManufacturingOrderActualQuantityTest`: **21 passed (95 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **129 passed (465 assertions)**.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

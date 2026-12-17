@@ -101,7 +101,7 @@ it('does not rescale components when the milled quantity changes', function () {
         ->set("data.rawMaterialMoves.{$key}.product_uom_qty", 100)
         ->set('data.quantity', 80)
         ->assertSet("data.rawMaterialMoves.{$key}.product_uom_qty", 100)
-        ->assertSee('Milling Loss');
+        ->assertSee('Process Loss');
 });
 
 it('stores the weighed quantities, zero included, on the order moves', function () {

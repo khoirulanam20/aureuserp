@@ -7,6 +7,10 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Perda total acima do limite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'Geral',
@@ -23,7 +27,8 @@ return [
                     'to-produce'             => 'A produzir',
                     'to-produce-placeholder' => 'Pré-visualização da imagem',
                     'uom-placeholder'        => 'Unidade de medida',
-                    'milling-loss'           => 'Perda de moagem',
+                    'process-loss'           => 'Perda do processo',
+                    'total-loss'             => 'Perda total',
                     'output-exceeds-input'   => 'A produção (:output) não pode exceder os componentes consumidos (:input).',
                 ],
                 'bill-of-material-change' => [

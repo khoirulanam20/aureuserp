@@ -19,5 +19,10 @@ return [
             'label'       => 'Sous-produits',
             'helper-text' => 'Générer des sous-produits pendant la production (A + B → C + D).',
         ],
+
+        'max-total-loss-percent' => [
+            'label'       => 'Perte totale maximale',
+            'helper-text' => 'Avertit sur l\'ordre de fabrication quand la perte entre la première entrée pesée et la production dépasse ce pourcentage. L\'ordre peut toujours être enregistré.',
+        ],
     ],
 ];

@@ -7,6 +7,10 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'إجمالي الفاقد أعلى من الحد',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'عام',
@@ -23,7 +27,8 @@ return [
                     'to-produce'             => 'للإنتاج',
                     'to-produce-placeholder' => 'معاينة الصورة',
                     'uom-placeholder'        => 'وحدة القياس',
-                    'milling-loss'           => 'فاقد الطحن',
+                    'process-loss'           => 'فاقد العملية',
+                    'total-loss'             => 'إجمالي الفاقد',
                     'output-exceeds-input'   => 'لا يمكن أن يتجاوز الناتج (:output) المكونات المستهلكة (:input).',
                 ],
                 'bill-of-material-change' => [

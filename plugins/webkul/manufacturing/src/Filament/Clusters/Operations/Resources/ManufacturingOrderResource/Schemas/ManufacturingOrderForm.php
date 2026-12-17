@@ -10,6 +10,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
@@ -20,6 +21,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
+use Filament\Support\Icons\Heroicon;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
@@ -59,6 +61,13 @@ class ManufacturingOrderForm
     {
         return $schema
             ->components([
+                Callout::make('total_loss_warning')
+                    ->heading(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.total-loss-warning.heading'))
+                    ->description(fn (?Order $record): ?string => $record?->totalLossWarning())
+                    ->icon(Heroicon::OutlinedExclamationTriangle)
+                    ->color('warning')
+                    ->visible(fn (?Order $record): bool => filled($record?->totalLossWarning())),
+
                 FormProgressStepper::make('state')
                     ->hiddenLabel()
                     ->inline()
@@ -202,13 +211,21 @@ class ManufacturingOrderForm
                                     ->placeholder('—')
                                     ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 static::getQuantityUomField(),
-                                TextEntry::make('milling_loss')
-                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.milling-loss'))
-                                    ->state(fn (Get $get): string => Number::format(
+                                TextEntry::make('process_loss')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.process-loss'))
+                                    ->state(fn (Get $get): string => Order::formatLoss(
                                         static::sumComponentQuantity($get) - (float) ($get('quantity') ?: 0),
-                                        maxPrecision: 4,
+                                        static::sumComponentQuantity($get),
                                     ))
                                     ->visible(fn (Get $get): bool => static::usesActualQuantity($get)),
+                                TextEntry::make('total_loss')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.total-loss'))
+                                    ->state(function (?Order $record): ?string {
+                                        $totalLoss = $record?->totalLoss();
+
+                                        return $totalLoss ? Order::formatLoss($totalLoss['loss'], $totalLoss['input']) : null;
+                                    })
+                                    ->visible(fn (?Order $record): bool => filled($record?->totalLoss())),
                                 Select::make('bill_of_material_id')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.bill-of-material'))
                                     ->relationship(

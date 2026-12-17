@@ -21,6 +21,8 @@ class ProductionRecorder
 
         $this->produceOutput($order, $cancelBackorder);
 
+        $order->logTotalLossWarning();
+
         return true;
     }
 

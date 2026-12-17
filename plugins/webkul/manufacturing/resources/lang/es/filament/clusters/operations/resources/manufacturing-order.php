@@ -7,6 +7,10 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Merma total por encima del límite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'General',
@@ -23,7 +27,8 @@ return [
                     'to-produce'             => 'A producir',
                     'to-produce-placeholder' => 'Vista previa de imagen',
                     'uom-placeholder'        => 'UoM',
-                    'milling-loss'           => 'Merma de molienda',
+                    'process-loss'           => 'Merma del proceso',
+                    'total-loss'             => 'Merma total',
                     'output-exceeds-input'   => 'La producción (:output) no puede superar los componentes consumidos (:input).',
                 ],
                 'bill-of-material-change' => [

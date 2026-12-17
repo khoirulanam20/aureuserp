@@ -37,6 +37,7 @@ return [
         'byproduct-serial-number-already-produced' => 'O número de série :number usado no subproduto :product já foi produzido',
         'component-serial-number-consumed'         => 'O número de série :number usado no componente :component já foi consumido',
         'multiple-component-lots'                  => 'Esta ordem de produção usa quantidades reais e deve consumir um único lote, mas seus componentes usam vários: :lots',
+        'total-loss-warning'                       => 'Lote :lot: a perda total :total_loss está acima do limite de :limit%. Perda do processo: :process_loss.',
         'components-availability'                  => [
             'available'     => 'Disponível',
             'not-available' => 'Indisponível',

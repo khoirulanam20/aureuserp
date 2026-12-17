@@ -53,6 +53,8 @@ class EditManufacturingOrder extends EditRecord
     protected function afterSave(): void
     {
         $this->getRecord()->refresh()->applyActualByproductQuantities($this->actualByproducts);
+
+        $this->getRecord()->logTotalLossWarning();
     }
 
     protected function getSavedNotification(): Notification

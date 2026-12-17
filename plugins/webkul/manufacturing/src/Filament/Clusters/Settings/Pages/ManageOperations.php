@@ -3,6 +3,7 @@
 namespace Webkul\Manufacturing\Filament\Clusters\Settings\Pages;
 
 use BezhanSalleh\FilamentShield\Traits\HasPageShield;
+use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
 use Filament\Schemas\Components\Utilities\Get;
@@ -87,6 +88,14 @@ class ManageOperations extends SettingsPage
                     ->label(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-work-order-dependencies.label'))
                     ->helperText(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-work-order-dependencies.helper-text'))
                     ->live(),
+                TextInput::make('max_total_loss_percent')
+                    ->label(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.max-total-loss-percent.label'))
+                    ->helperText(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.max-total-loss-percent.helper-text'))
+                    ->numeric()
+                    ->minValue(0)
+                    ->maxValue(100)
+                    ->suffix('%')
+                    ->required(),
             ]);
     }
 }
