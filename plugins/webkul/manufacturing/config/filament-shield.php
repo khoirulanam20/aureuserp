@@ -22,7 +22,7 @@ return [
         'manage'  => [
             BillsOfMaterialResource::class    => [...$basic, ...$delete, ...$restore, ...$forceDelete],
             LotResource::class                => [...$basic, ...$delete],
-            ManufacturingOrderResource::class => [...$basic, ...$delete],
+            ManufacturingOrderResource::class => [...$basic, ...$delete, 'fill_weighing', 'approve_weighing_milling', 'approve_weighing_raw_material'],
             OperationResource::class          => [...$basic, ...$delete, ...$restore, ...$forceDelete, ...$reorder],
             ProductResource::class            => [...$basic, ...$delete, ...$restore, ...$forceDelete, ...$reorder],
             WorkOrderResource::class          => [...$basic, ...$delete],

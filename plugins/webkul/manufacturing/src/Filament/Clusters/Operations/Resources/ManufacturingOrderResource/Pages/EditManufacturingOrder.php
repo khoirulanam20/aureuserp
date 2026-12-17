@@ -17,6 +17,7 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\Print\PrintLabelsA
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\Print\PrintMOAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\StartAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\UnplanAction;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\WeighingApprovalAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
@@ -50,9 +51,25 @@ class EditManufacturingOrder extends EditRecord
         return $data;
     }
 
+    /**
+     * Weighed numbers before the save, to drop approvals that no longer match them.
+     *
+     * @var array<string, mixed>|null
+     */
+    protected ?array $weighingBeforeSave = null;
+
+    protected function beforeSave(): void
+    {
+        $this->weighingBeforeSave = $this->getRecord()->needsWeighingApproval() ? $this->getRecord()->weighingSnapshot() : null;
+    }
+
     protected function afterSave(): void
     {
         $this->getRecord()->refresh()->applyActualByproductQuantities($this->actualByproducts);
+
+        if ($this->weighingBeforeSave !== null && $this->weighingBeforeSave != $this->getRecord()->weighingSnapshot()) {
+            $this->getRecord()->resetWeighingApproval();
+        }
 
         $this->getRecord()->logTotalLossWarning();
     }
@@ -85,6 +102,8 @@ class EditManufacturingOrder extends EditRecord
                 ->record($this->getRecord())
                 ->resource(static::$resource)
                 ->activityPlans($this->getRecord()->activityPlans()),
+            WeighingApprovalAction::forSlot('raw_material'),
+            WeighingApprovalAction::forSlot('milling'),
             DoneAction::make('done'),
             ConfirmAction::make('confirm'),
             CheckAvailabilityAction::make('check_availability'),

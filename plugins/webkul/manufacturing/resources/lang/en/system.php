@@ -38,6 +38,13 @@ return [
         'component-serial-number-consumed'         => 'The serial number :number used for component :component has already been consumed',
         'multiple-component-lots'                  => 'This manufacturing order uses actual quantities and must consume a single lot, but its components use several: :lots',
         'total-loss-warning'                       => 'Lot :lot: total loss :total_loss is above the :limit% limit. Process loss: :process_loss.',
+        'weighing-approved'                        => ':role approved the weighing.',
+        'weighing-revoked'                         => ':role reopened the weighing approval.',
+        'weighing-reset'                           => 'Weighing numbers changed, so both approvals were reopened.',
+        'weighing-slots'                           => [
+            'raw_material' => 'Raw Material Supervisor',
+            'milling'      => 'Milling Supervisor',
+        ],
         'components-availability'                  => [
             'available'     => 'Available',
             'not-available' => 'Not Available',

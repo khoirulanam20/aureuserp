@@ -84,19 +84,26 @@ class Order extends Model
     ];
 
     protected $casts = [
-        'priority'           => ManufacturingOrderPriority::class,
-        'state'              => ManufacturingOrderState::class,
-        'reservation_state'  => ManufacturingOrderReservationState::class,
-        'consumption'        => BillOfMaterialConsumption::class,
-        'is_planned'         => 'boolean',
-        'is_locked'          => 'boolean',
-        'quantity'           => 'decimal:4',
-        'quantity_producing' => 'decimal:4',
-        'product_uom_qty'    => 'decimal:4',
-        'deadline_at'        => 'datetime',
-        'started_at'         => 'datetime',
-        'finished_at'        => 'datetime',
+        'priority'                 => ManufacturingOrderPriority::class,
+        'state'                    => ManufacturingOrderState::class,
+        'reservation_state'        => ManufacturingOrderReservationState::class,
+        'consumption'              => BillOfMaterialConsumption::class,
+        'is_planned'               => 'boolean',
+        'is_locked'                => 'boolean',
+        'quantity'                 => 'decimal:4',
+        'quantity_producing'       => 'decimal:4',
+        'product_uom_qty'          => 'decimal:4',
+        'deadline_at'              => 'datetime',
+        'started_at'               => 'datetime',
+        'finished_at'              => 'datetime',
+        'milling_approved_at'      => 'datetime',
+        'raw_material_approved_at' => 'datetime',
     ];
+
+    /**
+     * Weighing approval slots, in the order they are shown.
+     */
+    public const WEIGHING_APPROVAL_SLOTS = ['raw_material', 'milling'];
 
     public function ownershipSources(): array
     {
@@ -199,6 +206,16 @@ class Order extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function millingApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'milling_approved_by');
+    }
+
+    public function rawMaterialApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'raw_material_approved_by');
     }
 
     public function workOrders(): HasMany
@@ -1333,6 +1350,93 @@ class Order extends Model
         }
     }
 
+    public function needsWeighingApproval(): bool
+    {
+        return $this->exists
+            && $this->state !== ManufacturingOrderState::CANCEL
+            && (bool) $this->billOfMaterial?->uses_actual_quantity;
+    }
+
+    public function isWeighingApproved(): bool
+    {
+        return filled($this->milling_approved_by) && filled($this->raw_material_approved_by);
+    }
+
+    public function weighingApprover(string $slot): ?User
+    {
+        return $slot === 'milling' ? $this->millingApprover : $this->rawMaterialApprover;
+    }
+
+    /**
+     * One person signs one slot only, so the two approvals stay two people.
+     */
+    public function canApproveWeighing(string $slot, ?User $user): bool
+    {
+        $otherSlot = $slot === 'milling' ? 'raw_material' : 'milling';
+
+        return $user
+            && $this->needsWeighingApproval()
+            && blank($this->{"{$slot}_approved_by"})
+            && (int) $this->{"{$otherSlot}_approved_by"} !== $user->id
+            && $user->can($slot === 'milling' ? 'approveWeighingMilling' : 'approveWeighingRawMaterial', static::class);
+    }
+
+    public function canRevokeWeighing(string $slot, ?User $user): bool
+    {
+        return $user && (int) $this->{"{$slot}_approved_by"} === $user->id;
+    }
+
+    public function approveWeighing(string $slot, User $user): void
+    {
+        $this->forceFill(["{$slot}_approved_by" => $user->id, "{$slot}_approved_at" => now()])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-approved', [
+            'role' => __("manufacturing::system.order.weighing-slots.{$slot}"),
+        ])]);
+    }
+
+    public function revokeWeighing(string $slot): void
+    {
+        $this->forceFill(["{$slot}_approved_by" => null, "{$slot}_approved_at" => null])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-revoked', [
+            'role' => __("manufacturing::system.order.weighing-slots.{$slot}"),
+        ])]);
+    }
+
+    /**
+     * Clears both approvals because the weighed numbers changed. Adjust Output (ERP-61) calls this too.
+     */
+    public function resetWeighingApproval(): void
+    {
+        if (blank($this->milling_approved_by) && blank($this->raw_material_approved_by)) {
+            return;
+        }
+
+        $this->forceFill([
+            'milling_approved_by'      => null,
+            'milling_approved_at'      => null,
+            'raw_material_approved_by' => null,
+            'raw_material_approved_at' => null,
+        ])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-reset')]);
+    }
+
+    /**
+     * The weighed numbers an approval signs: milled quantity, components consumed and by-products produced.
+     *
+     * @return array{quantity: float, components: array<int, float>, byproducts: array<int, float>}
+     */
+    public function weighingSnapshot(): array
+    {
+        return [
+            'quantity'   => (float) $this->quantity,
+            'components' => $this->rawMaterialMoves()->pluck('product_uom_qty', 'id')->map(fn ($quantity): float => (float) $quantity)->all(),
+            'byproducts' => $this->finishedMoves()->whereNotNull('byproduct_id')->pluck('product_uom_qty', 'byproduct_id')->map(fn ($quantity): float => (float) $quantity)->all(),
+        ];
+    }
+
     public static function formatLoss(float $loss, float $base): string
     {
         $percent = $base > 0 ? $loss / $base * 100 : 0;
@@ -1351,7 +1455,7 @@ class Order extends Model
             return;
         }
 
-        $quantities = collect($rows)->pluck('to_produce', 'byproduct_id');
+        $quantities = collect($rows)->pluck('to_produce', 'byproduct_id')->reject(fn ($quantity): bool => $quantity === null);
 
         $this->finishedMoves()
             ->whereIn('byproduct_id', $quantities->keys()->all())
