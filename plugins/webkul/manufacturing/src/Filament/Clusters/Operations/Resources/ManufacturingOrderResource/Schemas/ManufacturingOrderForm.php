@@ -586,7 +586,7 @@ class ManufacturingOrderForm
                 ->rules([
                     fn (Get $get): Closure => static::actualOutputWithinInputRule($get),
                 ])
-                ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
+                ->disabled(fn (?Order $record) => ($record && $record->state !== ManufacturingOrderState::DRAFT) || static::isWeighingLocked($record))
                 ->prefix(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT ? '/' : null)
                 ->required()
                 ->columnSpan(fn (?Order $record): int => $record && $record->state !== ManufacturingOrderState::DRAFT ? 2 : 3),
@@ -685,8 +685,8 @@ class ManufacturingOrderForm
             ->hiddenLabel()
             ->defaultItems(0)
             ->addActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.add-action'))
-            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]))
-            ->deletable(true)
+            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]) && ! static::isWeighingLocked($record))
+            ->deletable(fn (?Order $record): bool => ! static::isWeighingLocked($record))
             ->reorderable(false)
             ->compact()
             ->table(fn ($record) => [
@@ -806,7 +806,7 @@ class ManufacturingOrderForm
 
                         return static::shortageIcon(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-tooltip'));
                     })
-                    ->disabled(fn ($record): bool => $record instanceof Move && $record->id && $record->state !== MoveState::DRAFT),
+                    ->disabled(fn ($record): bool => $record instanceof Move && $record->id && ($record->state !== MoveState::DRAFT || static::isWeighingLocked($record->rawMaterialOrder))),
                 TextInput::make('quantity')
                     ->hiddenLabel()
                     ->numeric()
@@ -1268,6 +1268,7 @@ class ManufacturingOrderForm
                     ->minValue(0)
                     ->step('0.0001')
                     ->live(onBlur: true)
+                    ->disabled(fn ($livewire): bool => static::isWeighingLocked($livewire->record ?? null))
                     ->required(),
                 TextEntry::make('uom')
                     ->hiddenLabel()
@@ -1305,6 +1306,16 @@ class ManufacturingOrderForm
 
         return filled($billOfMaterialId)
             && (bool) BillOfMaterial::query()->withTrashed()->whereKey($billOfMaterialId)->value('uses_actual_quantity');
+    }
+
+    /**
+     * Weighed numbers of a draft milling order are read-only without the fill permission or once both supervisors approved.
+     */
+    public static function isWeighingLocked(?Order $record): bool
+    {
+        return $record?->state === ManufacturingOrderState::DRAFT
+            && $record->needsWeighingApproval()
+            && ($record->isWeighingApproved() || ! Auth::user()?->can('fillWeighing', Order::class));
     }
 
     private static function isEditingActualQuantities(Get $get, ?Order $record): bool

@@ -38,6 +38,13 @@ return [
         'component-serial-number-consumed'         => 'El número de serie :number utilizado para el componente :component ya se ha consumido',
         'multiple-component-lots'                  => 'Esta orden de fabricación usa cantidades reales y debe consumir un solo lote, pero sus componentes usan varios: :lots',
         'total-loss-warning'                       => 'Lote :lot: la merma total :total_loss supera el límite de :limit%. Merma del proceso: :process_loss.',
+        'weighing-approved'                        => ':role aprobó el pesaje.',
+        'weighing-revoked'                         => ':role reabrió la aprobación del pesaje.',
+        'weighing-reset'                           => 'Las cifras de pesaje cambiaron, así que se reabrieron ambas aprobaciones.',
+        'weighing-slots'                           => [
+            'raw_material' => 'Supervisor de materia prima',
+            'milling'      => 'Supervisor de molienda',
+        ],
         'components-availability'                  => [
             'available'     => 'Disponible',
             'not-available' => 'No disponible',
