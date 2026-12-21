@@ -16,8 +16,10 @@ use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Actions\Loc
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\CreateQuotation;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ListQuotations;
+use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ViewQuotation;
 use Webkul\Sale\Models\Order;
 use Webkul\Support\Models\Currency;
+use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -273,4 +275,57 @@ it('still saves a currency when no price list is chosen', function () {
         ->assertHasNoFormErrors();
 
     expect(Order::query()->where('partner_id', $partner->id)->value('currency_id'))->not->toBeNull();
+});
+
+it('fills the unit price per kilogram from the price per ton on a USD line', function () {
+    $settings = app(ProductSettings::class);
+    $settings->enable_price_lists = true;
+    $settings->enable_uom = true;
+    $settings->save();
+
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'create_sale_quotation']);
+
+    $usd = Currency::factory()->create(['name' => 'USD']);
+
+    $priceList = PriceList::factory()->create(['currency_id' => $usd->id]);
+
+    $kg = UOM::query()->where('name', 'kg')->firstOrFail();
+
+    $product = SaleHelper::product(['uom_id' => $kg->id, 'uom_po_id' => $kg->id]);
+
+    $test = Livewire::test(CreateQuotation::class)
+        ->fillForm([
+            'partner_id'      => SaleHelper::partner()->id,
+            'date_order'      => now(),
+            'validity_date'   => now()->addDays(30),
+            'payment_term_id' => PaymentTerm::query()->value('id'),
+            'price_list_id'   => $priceList->id,
+            'products'        => [['product_id' => $product->id, 'product_uom_id' => $kg->id, 'product_qty' => 1000, 'price_unit' => 0]],
+        ]);
+
+    $key = array_key_first($test->get('data.products'));
+
+    $test->set("data.products.$key.price_per_ton", 250)
+        ->assertFormSet(["products.$key.price_unit" => 0.25]);
+});
+
+it('shows the stored currency rate on the quotation form and view page', function () {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'update_sale_quotation']);
+
+    $quotation = quotationRecord();
+
+    $quotation->forceFill(['currency_rate' => 0.95])->saveQuietly();
+
+    Livewire::test(EditQuotation::class, ['record' => $quotation->id])
+        ->assertFormSet(['currency_rate' => '0.95']);
+
+    Livewire::test(ViewQuotation::class, ['record' => $quotation->id])
+        ->assertSee('0.95');
+});
+
+it('hides the currency rate when the quotation is in the company currency', function () {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation']);
+
+    Livewire::test(ViewQuotation::class, ['record' => quotationRecord()->id])
+        ->assertDontSee('Currency Rate');
 });

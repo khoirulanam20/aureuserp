@@ -347,6 +347,10 @@
 
                             <th>{{ __('sales::app.documents.unit-price') }}</th>
 
+                            @if ($record->lines->whereNotNull('price_per_ton')->isNotEmpty())
+                                <th>{{ __('sales::app.documents.price-per-ton') }}</th>
+                            @endif
+
                             @if ($showDiscount)
                                 <th>{{ __('sales::app.documents.discount-percentage') }}</th>
                             @endif
@@ -365,7 +369,11 @@
                                     <td>{{ $item->product->uom->name }}</td>
                                 @endif
 
-                                <td>{{ $record->currency->symbol }} {{ number_format($item->price_unit, 2) }}</td>
+                                <td>{{ $record->currency->symbol }} {{ number_format($item->price_unit, $item->price_per_ton !== null ? 4 : 2) }}</td>
+
+                                @if ($record->lines->whereNotNull('price_per_ton')->isNotEmpty())
+                                    <td>{{ $item->price_per_ton !== null ? $record->currency->symbol.' '.number_format($item->price_per_ton, 2) : '' }}</td>
+                                @endif
 
                                 @if ($showDiscount)
                                     <td>{{ floatval($item->discount) }}%</td>

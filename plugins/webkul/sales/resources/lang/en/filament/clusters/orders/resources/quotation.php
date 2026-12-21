@@ -24,6 +24,7 @@ return [
                     'order-date'     => 'Order Date',
                     'payment-term'   => 'Payment Term',
                     'price-list'     => 'Price List',
+                    'currency-rate'  => 'Currency Rate',
                 ],
             ],
         ],
@@ -50,6 +51,7 @@ return [
                             'packaging-qty'              => 'Packaging Quantity',
                             'packaging'                  => 'Packaging',
                             'unit-price'                 => 'Unit Price',
+                            'price-per-ton'              => 'Price per Ton',
                             'cost'                       => 'Cost',
                             'margin'                     => 'Margin',
                             'taxes'                      => 'Taxes',
@@ -70,6 +72,7 @@ return [
                             'packaging-qty'       => 'Packaging Quantity',
                             'packaging'           => 'Packaging',
                             'unit-price'          => 'Unit Price',
+                            'price-per-ton'       => 'Price per Ton',
                             'cost'                => 'Cost',
                             'margin'              => 'Margin',
                             'taxes'               => 'Taxes',
@@ -82,6 +85,11 @@ return [
                             'quantity-below-delivered' => [
                                 'title' => 'Cannot Reduce Quantity',
                                 'body'  => 'You cannot reduce the quantity below the delivered quantity (:qty).',
+                            ],
+
+                            'missing-currency-rate' => [
+                                'title' => 'No Currency Rate Found',
+                                'body'  => 'No quarterly rate is set for :currency on or before this order date, so a rate of 1 is used. Add it in Currencies first.',
                             ],
                         ],
 
@@ -317,6 +325,7 @@ return [
                     'expiration'           => 'Expiration',
                     'quotation-date'       => 'Quotation Date',
                     'payment-term'         => 'Payment Term',
+                    'currency-rate'        => 'Currency Rate',
                     'manufacturing-orders' => 'Manufacturing Orders',
                 ],
             ],
@@ -342,6 +351,7 @@ return [
                             'packaging-qty'       => 'Packaging Quantity',
                             'packaging'           => 'Packaging',
                             'unit-price'          => 'Unit Price',
+                            'price-per-ton'       => 'Price per Ton',
                             'cost'                => 'Cost',
                             'margin'              => 'Margin',
                             'taxes'               => 'Taxes',

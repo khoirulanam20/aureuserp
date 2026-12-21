@@ -915,7 +915,90 @@ Cakupan: vendor default dan harga/lead time, pajak, penggabungan per vendor + or
 - Suite penuh `plugins/webkul/manufacturing/tests`: **146 passed (595 assertions)**.
 - Suite penuh `plugins/webkul/sales/tests` (pemanggil procurement lain): **181 passed (563 assertions)**.
 - Suite penuh `plugins/webkul/inventories/tests`: **884 passed (2352 assertions)**; `plugins/webkul/point-of-sale/tests`: **335 passed (1040 assertions)**.
-- Hanya MySQL; Postgres belum dijalankan lokal (Docker tidak aktif).
+- Ulang di Docker (MySQL 8 dan Postgres 16): `purchases` **196 passed (531 assertions)**, `manufacturing` **147 passed (601 assertions)** di keduanya.
+
+---
+
+## 8. ERP-65 — Harga ekspor USD per ton
+
+**Modul:** Sales → Orders → Quotations (tab Order Line)
+**Tanggal:** 2026-12-21
+
+### 8.1 Latar belakang
+
+Harga ekspor dinegosiasikan dalam USD per ton, sedangkan stok dan pengiriman dalam kilogram. Sebelumnya user harus menghitung harga per kg sendiri lalu mengetiknya di **Unit Price**.
+
+### 8.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Faktor ton ke kg | Dibaca dari master UoM (satuan `t` di kategori yang sama dengan `kg`) lewat `UOM::computePrice()`, tidak ditulis 1000 di kode |
+| Kapan kolom aktif | Mata uang quotation `USD` dan satuan baris `kg`. Selain itu kolom nonaktif dan kosong |
+| Kurs kuartal | Tetap diisi di master kurs (Currencies), dengan tanggal awal kuartal. Tidak ada input kurs di halaman quotation |
+| Kapan `currency_rate` dihitung | Saat order dibuat, atau saat mata uang / Order Date berubah selagi belum Sales Order. Setelah Confirm tidak dihitung ulang |
+| Kurs belum diinput | Fallback 1, plus notifikasi peringatan saat mata uang dipilih |
+| Satuan harga lain (g, lb, dst.) | Di luar tiket, belum dibangun |
+
+### 8.3 Before / After
+
+| | Before | After |
+|---|---|---|
+| Baris USD per kg | Hanya **Unit Price** yang diketik | Kolom **Price per Ton** di sebelah **Unit Price**. **Unit Price** read-only, terisi `Price per Ton / 1000` |
+| Produk dipilih / satuan diganti pada baris USD kg | Unit Price dari harga produk | Unit Price dari harga produk, **Price per Ton** terisi balik dari harga itu |
+| Mata uang atau satuan diganti keluar dari USD + kg | - | **Price per Ton** dikosongkan, **Unit Price** bisa diketik lagi |
+| `sales_orders.currency_rate` | Dihitung ulang tiap order disimpan, memakai tanggal hari ini | Memakai kurs kuartal pada Order Date, dikunci setelah Confirm |
+| Presisi `currency_rate` | 4 desimal (kurs IDR ke USD sekitar 0,00006 jadi 0,0001) | 10 desimal |
+| PDF quotation dan halaman View | - | Kolom **Price per Ton** muncul bila ada baris yang memakainya |
+| Kurs yang tersimpan | Tidak terlihat di UI | Field baca-saja **Currency Rate** di form dan halaman View, hanya bila kurs bukan 1 |
+
+### 8.4 Cara kerja (teknis)
+
+1. Migrasi `2026_12_21_000100_...`: kolom `sales_order_lines.price_per_ton` (decimal 15,4, nullable). `2026_12_21_000200_...`: `sales_orders.currency_rate` menjadi decimal 20,10.
+2. `QuotationForm`: field `price_per_ton` setelah `price_unit` (aktif lewat `linePricedPerTon()`). `afterPricePerTonUpdated()` mengisi `price_unit`. `syncPricePerTon()` dipanggil saat produk, satuan, atau mata uang berubah. Perubahan qty tidak menimpa harga yang berasal dari ton.
+3. `Order::computeCurrencyId()` memanggil `shouldRecomputeCurrencyRate()` dan memakai `date_order` sebagai tanggal kurs.
+4. `warnIfCurrencyRateMissing()` memberi notifikasi bila belum ada kurs untuk mata uang tersebut.
+
+### 8.5 File terdampak
+
+- `plugins/webkul/sales/database/migrations/2026_12_21_000100_add_price_per_ton_to_sales_order_lines_table.php` (baru)
+- `plugins/webkul/sales/database/migrations/2026_12_21_000200_widen_currency_rate_on_sales_orders_table.php` (baru)
+- `plugins/webkul/sales/src/SaleServiceProvider.php` (daftar dua migrasi)
+- `plugins/webkul/sales/src/Models/OrderLine.php` (fillable), `Order.php` (kurs dikunci)
+- `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Schemas/QuotationForm.php` dan `QuotationInfolist.php` (Price per Ton, Currency Rate)
+- `plugins/webkul/sales/src/Http/Resources/V1/OrderLineResource.php`
+- `plugins/webkul/sales/resources/views/sales/quotation.blade.php`, lang `app.php` dan `quotation.php`
+- Test: `sales/tests/Feature/Workflows/OrderCurrencyRateTest.php`, `sales/tests/Feature/Filament/QuotationResourceTest.php` (+3)
+
+Migrasi baru: jalankan `php artisan migrate`.
+
+### 8.6 Pengujian otomatis
+
+```bash
+php artisan test --compact plugins/webkul/sales/tests/Feature/Workflows/OrderCurrencyRateTest.php
+php artisan test --compact plugins/webkul/sales/tests/Feature/Filament/QuotationResourceTest.php
+```
+
+### 8.7 Pengujian manual
+
+1. `php artisan migrate`.
+2. Currencies → USD → tambah kurs dengan tanggal awal kuartal (mis. 2026-10-01).
+3. Pastikan ada price list dengan mata uang USD, dan UoM `kg` serta `t` ada di kategori berat.
+4. Buat quotation dengan price list USD, tambah produk berstatuan `kg`. Isi **Price per Ton** 250. **Unit Price** menjadi 0,25.
+5. Ganti satuan ke `g` atau ganti price list ke non-USD: **Price per Ton** kosong dan nonaktif.
+6. Confirm, lalu ubah kurs di master kurs: `currency_rate` di order tidak berubah.
+
+### 8.8 Batasan / di luar cakupan
+
+- Kolom **Price per Ton** belum ada di Invoice.
+- Tombol Download PDF quotation tidak ada (PDF hanya sebagai lampiran **Send by Email**) dan tidak termasuk tiket.
+- `currency_rates.rate` masih decimal 15,6: kurs sekecil 0,00006 hanya punya 2 angka signifikan. Isi kurs dengan arah yang presisinya cukup, atau perlu tiket terpisah untuk memperlebar kolom itu.
+- Mata uang order mengikuti price list (atau mata uang perusahaan), bukan dipilih bebas.
+- Optional products belum punya Price per Ton.
+
+### 8.9 Hasil test terakhir
+
+- Suite penuh `plugins/webkul/sales/tests`: **190 passed (578 assertions)** di MySQL 8 dan Postgres 16 (Docker).
+- Regresi ERP-64 dan ERP-75 setelah perubahan ini: lihat 7.10; test ERP-75 (3 file) 21 passed di kedua database.
 
 ---
 
