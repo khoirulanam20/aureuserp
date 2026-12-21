@@ -14,6 +14,7 @@ use Webkul\Account\Models\PaymentTerm;
 use Webkul\Chatter\Services\ChatterCleanupService;
 use Webkul\Inventory\Events\OperationBackOrdered;
 use Webkul\Inventory\Events\OperationDone;
+use Webkul\Inventory\Services\ProcurementRunner;
 use Webkul\PluginManager\Console\Commands\InstallCommand;
 use Webkul\PluginManager\Console\Commands\UninstallCommand;
 use Webkul\PluginManager\Package;
@@ -32,6 +33,7 @@ use Webkul\Purchase\Models\OrderLine;
 use Webkul\Purchase\Models\Requisition;
 use Webkul\Purchase\Models\RequisitionLine;
 use Webkul\Purchase\Observers\PaymentTermObserver;
+use Webkul\Purchase\Services\PurchasingProcurementRunner;
 use Webkul\Support\Services\SequenceService;
 
 class PurchaseServiceProvider extends PackageServiceProvider
@@ -67,6 +69,7 @@ class PurchaseServiceProvider extends PackageServiceProvider
                 '2026_04_23_043411_add_procurement_group_id_column_in_purchases_orders_table_from_purchases',
                 '2026_04_23_043412_add_procurement_group_id_column_in_purchases_order_lines_table_from_purchases',
                 '2026_08_03_130000_seed_purchases_sequences',
+                '2026_12_21_100000_add_freight_amount_to_purchases_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
@@ -157,5 +160,7 @@ class PurchaseServiceProvider extends PackageServiceProvider
         $loader->alias('purchase_order', PurchaseOrderFacade::class);
 
         $this->app->singleton('purchase_order', PurchaseOrder::class);
+
+        $this->app->extend(ProcurementRunner::class, fn (ProcurementRunner $runner) => new PurchasingProcurementRunner($runner));
     }
 }

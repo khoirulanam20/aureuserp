@@ -14,6 +14,7 @@ use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResour
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource\Pages\ViewPurchaseOrder;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Purchase\Models\Order;
+use Webkul\Purchase\Models\ProductSupplier;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -219,4 +220,45 @@ it('refuses to open a purchase order owned by another company', function () {
 
     Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
         ->assertNotFound();
+});
+
+it('prefills the create page from a Create Purchase link', function () {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+    $partner = PurchaseHelper::partner();
+
+    ProductSupplier::create([
+        'product_id'  => $product->id,
+        'partner_id'  => $partner->id,
+        'price'       => 25,
+        'min_qty'     => 0,
+        'delay'       => 3,
+        'currency_id' => PurchaseHelper::currency()->id,
+        'uom_id'      => $product->uom_id,
+    ]);
+
+    $data = Livewire::withQueryParams(['product_id' => $product->id, 'qty' => 7, 'origin' => 'MO/00009'])
+        ->test(CreatePurchaseOrder::class)
+        ->assertOk()
+        ->get('data');
+
+    $line = collect($data['products'])->sole();
+
+    expect((int) $data['partner_id'])->toBe($partner->id)
+        ->and($data['origin'])->toBe('MO/00009')
+        ->and($data['state'])->toBe('draft')
+        ->and((int) $line['product_id'])->toBe($product->id)
+        ->and((float) $line['product_qty'])->toBe(7.0)
+        ->and((float) $line['price_unit'])->toBe(25.0);
+});
+
+it('shows the freight on the purchase order view page', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'view_purchase_purchase::order']);
+
+    $order = PurchaseHelper::order(['state' => OrderState::DRAFT, 'user_id' => $user->id, 'freight_amount' => 1500]);
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
+        ->assertOk()
+        ->assertSee('1,500.00');
 });

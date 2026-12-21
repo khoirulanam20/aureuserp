@@ -47,6 +47,7 @@ use Webkul\Manufacturing\Models\Product;
 use Webkul\Manufacturing\Models\WorkOrder;
 use Webkul\PluginManager\Package;
 use Webkul\Product\Enums\ProductType;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn as RepeaterTableColumn;
@@ -689,6 +690,20 @@ class ManufacturingOrderForm
             ->deletable(fn (?Order $record): bool => ! static::isWeighingLocked($record))
             ->reorderable(false)
             ->compact()
+            ->extraItemActions([
+                Action::make('createPurchase')
+                    ->tooltip(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-purchase'))
+                    ->icon('heroicon-m-shopping-cart')
+                    ->url(fn (array $arguments, Get $get, $livewire): ?string => static::createPurchaseUrl(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ))
+                    ->openUrlInNewTab()
+                    ->visible(fn (array $arguments, Get $get, $livewire): bool => static::createPurchaseUrl(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ) !== null),
+            ])
             ->table(fn ($record) => [
                 RepeaterTableColumn::make('product_id')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.component')),
@@ -1130,6 +1145,30 @@ class ManufacturingOrderForm
             'reserved' => Number::format((float) $move->quantity, maxPrecision: 4),
             'required' => Number::format((float) $move->product_uom_qty, maxPrecision: 4),
             'uom'      => $move->uom?->name,
+        ]);
+    }
+
+    /**
+     * Link to a draft purchase order for the short quantity of a component, when the purchases plugin is installed.
+     */
+    private static function createPurchaseUrl(?Order $order, mixed $moveId): ?string
+    {
+        if (! $order || blank($moveId) || ! Package::isPluginInstalled('purchases')) {
+            return null;
+        }
+
+        $move = Move::query()->where('raw_material_order_id', $order->id)->find($moveId);
+
+        $quantity = $move?->shortageQuantity() ?? 0;
+
+        if ($quantity <= 0) {
+            return null;
+        }
+
+        return PurchaseOrderResource::getUrl('create', [
+            'product_id' => $move->product_id,
+            'qty'        => $quantity,
+            'origin'     => $order->name,
         ]);
     }
 

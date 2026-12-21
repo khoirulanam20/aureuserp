@@ -821,6 +821,104 @@ Pengujian manual singkat:
 
 ---
 
+## 7. ERP-64 — Draf pembelian saat bahan MO kurang
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (tab Components), Purchase → Orders → Purchase Orders
+**Tanggal:** 2026-12-21
+
+### 7.1 Latar belakang
+
+Kalau bahan MO kurang dari stok, purchasing harus melihat sendiri bahan mana yang kurang, lalu membuat PO dari nol: pilih vendor, isi harga, pajak, dan tanggal terima. Pekerjaan ini berulang dan mudah terlewat.
+
+### 7.2 Masalah
+
+- `ProcurementRunner::runBuyRules()` (plugin inventories) masih kosong, jadi rule **Buy** tidak menghasilkan apa-apa.
+- Dari MO tidak ada jalan pintas ke form pembelian.
+- PO belum punya tempat mencatat ongkos kirim.
+
+### 7.3 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Vendor | Baris harga vendor produk dengan urutan (`sort`) terkecil yang masih berlaku untuk qty dan tanggal |
+| Produk tanpa vendor | **Gagal** dengan pesan "There is no matching vendor …", sama dengan pola error `no-rule-found` dan `no-bill-of-material` |
+| Approval | Memakai yang sudah ada: tombol **Confirm** di header PO (masuk *To Approve* bila approval PO dinyalakan) |
+| Ongkos kirim | Hanya **dicatat** (field **Freight**), tidak masuk total PO dan Bill |
+| Ubah file inti inventories | **Tidak**. Diisi lewat binding dari plugin purchases |
+| Duplikat | Satu draf per vendor + mata uang + origin. Produk yang sudah ada di draf itu tidak ditambahkan lagi |
+
+### 7.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Bahan MO kurang dan rute produk memakai rule **Buy** | Tidak terjadi apa-apa | Draf PO ke vendor default, qty sebesar kekurangan, harga/pajak/diskon dari vendor, tanggal terima mengikuti lead time |
+| Baris Components yang kurang | Hanya ikon peringatan | Ada tautan **Create Purchase** ke form PO draf (vendor, produk, qty terisi) |
+| Tab Additional Information di PO | Incoterm | **Freight** satu baris dengan Incoterm (juga tampil di halaman View) |
+| Produk berrute Buy tanpa vendor | Lolos tanpa efek | Konfirmasi ditolak dengan pesan menyebut nama produk |
+| Konfirmasi SO / POS berisi produk berrute Buy | Lolos tanpa efek | Ikut membuat draf PO (rule Buy sekarang berfungsi untuk semua pemanggil) |
+
+### 7.5 Cara kerja (teknis)
+
+1. **`Purchase\Services\ProcurementPurchaser`**: `buy()` memvalidasi semua produk dulu (satu error mengumpulkan semua produk tanpa vendor, tidak ada PO setengah jadi), lalu membuat/menambah draf lewat `Order::create` + `lines()->create`, dan memanggil `PurchaseOrder::computePurchaseOrder()` untuk total. `formDefaults()` memakai logika vendor yang sama untuk tautan manual.
+2. **`Purchase\Services\PurchasingProcurementRunner`**: pembungkus runner yang sudah terdaftar. `PurchaseServiceProvider` memakai `$this->app->extend(ProcurementRunner::class, …)`, jadi runner Manufacturing tetap dipakai untuk rule Manufacture, dan rule Buy ditangani purchases. Tidak ada yang menimpa binding Manufacturing.
+3. **Tanggal**: tanggal terima = tanggal bahan dibutuhkan, atau hari ini + lead time vendor bila lebih lambat. Order deadline = tanggal terima dikurangi lead time.
+4. **Tautan Create Purchase**: `extraItemActions` di repeater Components (`ManufacturingOrderForm`), terlihat bila `Move::shortageQuantity()` > 0 dan plugin purchases terpasang. `CreateOrder::fillForm()` mengisi form dari query `product_id`, `qty`, `origin`.
+5. **Freight**: kolom `freight_amount` (decimal 15,4, nullable) di `purchases_orders` lewat migrasi baru.
+
+### 7.6 File terdampak
+
+- `plugins/webkul/purchases/src/Services/ProcurementPurchaser.php` (baru)
+- `plugins/webkul/purchases/src/Services/PurchasingProcurementRunner.php` (baru)
+- `plugins/webkul/purchases/src/PurchaseServiceProvider.php` (extend runner, daftar migrasi)
+- `plugins/webkul/purchases/database/migrations/2026_12_21_100000_add_freight_amount_to_purchases_orders_table.php` (baru)
+- `plugins/webkul/purchases/src/Models/Order.php` (fillable + cast `freight_amount`)
+- `plugins/webkul/purchases/src/Filament/Admin/Clusters/Orders/Resources/OrderResource/Schemas/OrderForm.php` dan `OrderInfolist.php` (field Freight)
+- `plugins/webkul/purchases/src/Filament/Admin/Clusters/Orders/Resources/OrderResource/Pages/CreateOrder.php` (isi form dari tautan)
+- `plugins/webkul/purchases/resources/lang/en/system.php` (baru) dan `…/order.php` (label Freight)
+- `plugins/webkul/manufacturing/src/Models/Move.php` (`shortageQuantity()`)
+- `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` dan lang `manufacturing-order.php` (tautan)
+- Test: `purchases/tests/Feature/Workflows/ProcurementPurchaseTest.php`, `purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php` (+1), `manufacturing/tests/Feature/Workflows/ShortagePurchaseTest.php`, `manufacturing/tests/Feature/Filament/ManufacturingOrderCreatePurchaseTest.php`
+
+Migrasi baru: jalankan `php artisan migrate`.
+
+### 7.7 Pengujian otomatis
+
+```bash
+php artisan test --compact plugins/webkul/purchases/tests/Feature/Workflows/ProcurementPurchaseTest.php
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/ShortagePurchaseTest.php
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCreatePurchaseTest.php
+```
+
+Cakupan: vendor default dan harga/lead time, pajak, penggabungan per vendor + origin dan anti-duplikat, produk tanpa vendor atau vendor tidak valid, Confirm draf, Freight tidak mengubah total, runner membungkus runner Manufacturing, MO yang dikonfirmasi membuat draf sebesar kekurangan (qty stok sebagian dan penuh), tautan terlihat/tersembunyi, form terisi dari tautan.
+
+### 7.8 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. Produk bahan: pasang route **Buy** dan isi tab **Vendors** (vendor, harga, delay).
+3. Agar draf otomatis terbentuk, atur rule pengambilan bahan gudang ke **MTO** atau **MTS else MTO**. Dengan pengaturan bawaan, kekurangan bahan tidak memicu procurement, sehingga jalurnya lewat tautan.
+4. Buat MO dengan bahan yang stoknya kurang, **Confirm**. Cek **Purchase → Orders**: ada PO draf ke vendor produk.
+5. Buka MO yang bahannya kurang, tab **Components**: klik **Create Purchase**. Form PO terisi.
+6. Di PO, tab **Additional Information**: isi **Freight** di samping Incoterm, simpan.
+7. Klik **Confirm** di header PO.
+
+### 7.9 Batasan / di luar cakupan
+
+- Draf otomatis hanya terbentuk bila rule bahan MTO atau MTS else MTO (lihat 7.8 no. 3). Mengubah rule bawaan gudang tidak termasuk tiket.
+- `min_qty` vendor dibandingkan dalam UoM produk, tanpa konversi ke UoM vendor.
+- Fiscal position, payment term, dan alamat tujuan tidak diisi otomatis.
+- Draf berstatus Draft, sedangkan daftar **Purchase Orders** hanya menampilkan state Purchase/Done. Draf otomatis dicari lewat daftar **Quotations**; tautan Create Purchase tetap membuka form di **Purchase Orders** sesuai tiket.
+- Freight belum masuk total PO, Bill, atau laporan.
+
+### 7.10 Hasil test terakhir
+
+- Suite penuh `plugins/webkul/purchases/tests`: **194 passed (527 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **146 passed (595 assertions)**.
+- Suite penuh `plugins/webkul/sales/tests` (pemanggil procurement lain): **181 passed (563 assertions)**.
+- Suite penuh `plugins/webkul/inventories/tests`: **884 passed (2352 assertions)**; `plugins/webkul/point-of-sale/tests`: **335 passed (1040 assertions)**.
+- Hanya MySQL; Postgres belum dijalankan lokal (Docker tidak aktif).
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
