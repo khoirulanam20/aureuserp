@@ -20,6 +20,7 @@ use Webkul\Inventory\Models\Route;
 use Webkul\Inventory\Models\Rule;
 use Webkul\Inventory\Models\Scrap;
 use Webkul\Inventory\Models\Warehouse;
+use Webkul\Inventory\Services\ProcurementRunner as InventoryProcurementRunner;
 use Webkul\Manufacturing\Facades\Manufacturing as ManufacturingFacade;
 use Webkul\Manufacturing\Models\BillOfMaterial;
 use Webkul\Manufacturing\Models\BillOfMaterialByproduct;
@@ -30,11 +31,13 @@ use Webkul\Manufacturing\Models\WorkCenterCapacity;
 use Webkul\Manufacturing\Models\WorkOrder;
 use Webkul\Manufacturing\Observers\MoveObserver;
 use Webkul\Manufacturing\Observers\WarehouseObserver;
+use Webkul\Manufacturing\Services\ProcurementRunner;
 use Webkul\PluginManager\Console\Commands\InstallCommand;
 use Webkul\PluginManager\Console\Commands\UninstallCommand;
 use Webkul\PluginManager\Package;
 use Webkul\PluginManager\PackageServiceProvider;
 use Webkul\Product\Filament\Resources\ProductResource\Support\ProductSchemaRegistry;
+use Webkul\Product\Models\Category as ProductCategory;
 use Webkul\Product\Models\Product;
 use Webkul\Product\Support\ProductUsageRegistry;
 use Webkul\Support\Services\SequenceService;
@@ -89,11 +92,17 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                 '2026_04_02_000003_alter_inventories_moves_table',
                 '2026_04_02_000004_alter_inventories_move_lines_table',
                 '2026_08_03_130000_seed_manufacturing_sequences',
+                '2026_12_15_000001_add_sale_order_id_to_manufacturing_orders_table',
+                '2026_12_16_000001_create_manufacture_route_for_existing_warehouses',
+                '2026_12_16_000001_seed_manufacturing_batch_category_sequences',
+                '2026_12_17_000001_add_uses_actual_quantity_to_manufacturing_bills_of_materials_table',
+                '2026_12_17_000003_add_weighing_approval_to_manufacturing_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
                 '2026_05_08_094021_create_manufacturing_operation_settings',
                 '2026_05_08_094031_create_manufacturing_planning_settings',
+                '2026_12_17_000002_add_max_total_loss_percent_to_manufacturing_operation_settings',
             ])
             ->runsSettings()
             ->hasDependencies([
@@ -131,6 +140,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
 
                         $routeIds = array_merge($routeIds, array_filter([
                             $warehouse->pbm_route_id,
+                            Rule::withTrashed()->find($warehouse->manufacture_pull_id)?->route_id,
                         ]));
 
                         $warehouse->updateQuietly([
@@ -153,7 +163,7 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                     $locationIds = array_values(array_unique($locationIds));
                     $routeIds = array_values(array_unique($routeIds));
 
-                    SequenceService::purge(['manufacturing.order']);
+                    SequenceService::purge(['manufacturing.order'], [ProductCategory::class]);
 
                     SequenceService::purgeScoped(OperationType::class, $operationTypeIds);
 
@@ -299,6 +309,8 @@ class ManufacturingServiceProvider extends PackageServiceProvider
         $loader->alias('manufacturing', ManufacturingFacade::class);
 
         $this->app->singleton('manufacturing', ManufacturingManager::class);
+
+        $this->app->bind(InventoryProcurementRunner::class, ProcurementRunner::class);
     }
 
     public function registerCustomCss(): void

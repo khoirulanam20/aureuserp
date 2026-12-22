@@ -1,0 +1,56 @@
+# --- Secrets & local environment ---
+.env*
+!.env.example
+auth.json
+credentials
+**/*.key
+**/*.pem
+
+# --- Git, CI, editors, agents ---
+.git
+.gitattributes
+.gitignore
+.github
+.editorconfig
+.agents
+.claude
+.codex
+.codexignore
+.fleet
+.idea
+.vscode
+.zed
+.playwright-mcp
+skills-lock.json
+**/.DS_Store
+
+# --- Docker ---
+.dockerignore
+Dockerfile
+docker-compose*.yml
+docker/production
+
+# --- Built inside the image ---
+node_modules
+vendor
+public/build
+public/hot
+public/storage
+bootstrap/cache/*
+
+# --- Runtime state (storage/installed must never ship in the image) ---
+storage
+**/*.sqlite
+
+# --- Tests & documentation ---
+tests
+plugins/*/*/tests
+phpunit.xml
+pint.json
+.phpunit*
+playwright-report
+test-results
+nativephp
+.scribe
+docs
+*.md

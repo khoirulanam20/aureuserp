@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'إجمالي الفاقد أعلى من الحد',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'عام',
                 'fields' => [
                     'product'                => 'المنتج',
+                    'customer'               => 'العميل',
+                    'destination-country'    => 'بلد الوجهة',
                     'quantity'               => 'الكمية',
                     'uom'                    => 'وحدة القياس',
                     'bill-of-material'       => 'قائمة المواد',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'للإنتاج',
                     'to-produce-placeholder' => 'معاينة الصورة',
                     'uom-placeholder'        => 'وحدة القياس',
+                    'process-loss'           => 'فاقد العملية',
+                    'total-loss'             => 'إجمالي الفاقد',
+                    'output-exceeds-input'   => 'لا يمكن أن يتجاوز الناتج (:output) المكونات المستهلكة (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'تغيير قائمة المواد؟',
+                    'description' => 'سيتم إعادة تعبئة المكونات وأوامر العمل التي قمت بتعديلها من قائمة المواد الجديدة.',
+                    'submit'      => 'متابعة',
                 ],
             ],
         ],
@@ -30,13 +44,14 @@ return [
                 'add-action'   => 'إضافة سطر',
                 'process-note' => 'سيتم إنشاء المكونات عند بناء عملية التصنيع.',
                 'columns'      => [
-                    'component'          => 'المنتج',
-                    'from'               => 'من',
-                    'to-consume'         => 'للاستهلاك',
-                    'to-consume-tooltip' => 'الكمية المتاحة غير كافية',
-                    'quantity'           => 'الكمية',
-                    'uom'                => 'وحدة القياس',
-                    'forecast'           => 'التوقع',
+                    'component'                       => 'المنتج',
+                    'from'                            => 'من',
+                    'to-consume'                      => 'للاستهلاك',
+                    'to-consume-tooltip'              => 'الكمية المتاحة غير كافية',
+                    'to-consume-not-reserved-tooltip' => 'غير محجوز بالكامل: تم حجز :reserved من :required :uom',
+                    'quantity'                        => 'الكمية',
+                    'uom'                             => 'وحدة القياس',
+                    'forecast'                        => 'التوقع',
                 ],
             ],
             'work-orders' => [
@@ -123,6 +138,17 @@ return [
                     'title' => 'تم حذف أمر التصنيع',
                     'body'  => 'تم حذف أمر التصنيع بنجاح.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'لا يمكن حذف أمر التصنيع',
+                    'description'  => 'يمكن حذف أوامر التصنيع في حالة المسودة فقط. هذا الأمر في حالة :state ولديه بالفعل أوامر عمل وحركات مخزون. قم بإلغائه بدلاً من ذلك.',
+                    'close'        => 'إغلاق',
+                ],
+
+                'failed' => [
+                    'title' => 'لا يمكن حذف أمر التصنيع',
+                    'body'  => 'أمر التصنيع هذا لا يزال مستخدمًا في سجلات أخرى. قم بإلغائه بدلاً من ذلك.',
+                ],
             ],
         ],
 
@@ -132,6 +158,9 @@ return [
                     'title' => 'تم حذف أوامر التصنيع',
                     'body'  => 'تم حذف أوامر التصنيع المحددة بنجاح.',
                 ],
+
+                'not-deletable' => '{1} :count أمر تصنيع ليس مسودة ولم يتم حذفه. قم بإلغائه بدلاً من ذلك.|[2,*] :count أوامر تصنيع ليست مسودات ولم يتم حذفها. قم بإلغائها بدلاً من ذلك.',
+                'failed'        => '{1} :count أمر تصنيع لا يزال مستخدمًا في سجلات أخرى ولم يتم حذفه.|[2,*] :count أوامر تصنيع لا تزال مستخدمة في سجلات أخرى ولم يتم حذفها.',
             ],
         ],
     ],
@@ -141,14 +170,16 @@ return [
             'general' => [
                 'title'   => 'عام',
                 'entries' => [
-                    'product'                => 'المنتج',
-                    'scheduled-date'         => 'التاريخ المجدول',
-                    'responsible'            => 'المسؤول',
-                    'quantity'               => 'الكمية',
-                    'uom'                    => 'وحدة القياس',
-                    'bill-of-material'       => 'قائمة المواد',
-                    'operation-type'         => 'نوع العملية',
-                    'consumption-efficiency' => 'كفاءة الاستهلاك',
+                    'product'                  => 'المنتج',
+                    'customer'                 => 'العميل',
+                    'destination-country'      => 'بلد الوجهة',
+                    'scheduled-date'           => 'التاريخ المجدول',
+                    'responsible'              => 'المسؤول',
+                    'quantity'                 => 'الكمية',
+                    'uom'                      => 'وحدة القياس',
+                    'bill-of-material'         => 'قائمة المواد',
+                    'operation-type'           => 'نوع العملية',
+                    'consumption-efficiency'   => 'كفاءة الاستهلاك',
                 ],
             ],
         ],

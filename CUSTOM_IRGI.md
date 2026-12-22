@@ -1,0 +1,827 @@
+# CUSTOM_IRGI — Catatan Pengembangan Kustom
+
+Dokumen ini mencatat perubahan kustom pada AureusERP: tujuan, perilaku sebelum/sesudah, file terdampak, dan cara pengujian. Setiap task diberi nomor urut.
+
+---
+
+## 1. ERP-57 — Peringatan saat mengganti Bill of Material di Manufacturing Order
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (form Create / Edit, status Draft)
+**Tanggal:** 2026-12-14
+
+### 1.1 Latar belakang
+
+Istilah:
+- **Manufacturing Order (MO)**: perintah produksi, misalnya "buat 1 Meja".
+- **Bill of Material (BoM)**: resep produksi, yaitu daftar bahan dan langkah kerja. Satu produk bisa punya lebih dari satu BoM.
+
+Saat BoM dipilih di form MO, sistem mengisi tab **Components** (bahan) dan **Work Orders** (langkah kerja) secara otomatis dari resep. User boleh mengedit isi kedua tab itu.
+
+### 1.2 Masalah
+
+Fungsi `applyBillOfMaterialDefaults()` langsung menimpa tab **Components** dan **Work Orders** begitu field **Bill of Material** diganti. Akibatnya semua bahan yang sudah diedit user hilang tanpa peringatan.
+
+### 1.3 Tujuan
+
+Melindungi editan user dari kehilangan data karena salah klik. Bahan dan Work Order baru diisi ulang **hanya setelah user mengonfirmasi**.
+
+### 1.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Ganti BoM saat tab Components/Work Orders sudah terisi | Tab langsung ditimpa resep baru, editan hilang | Muncul dialog peringatan; resep **belum** berganti |
+| Pilih **Continue** di dialog | — | BoM berganti, tab diisi ulang dari resep baru |
+| Pilih **Cancel** di dialog | — | BoM kembali ke resep semula, editan tetap utuh |
+| Ganti BoM saat kedua tab kosong / memilih BoM pertama kali | Tab diisi dari resep | Sama seperti sebelumnya (tanpa dialog) |
+| MO selain status Draft | Field BoM terkunci | Sama (tidak berubah) |
+
+Tampilan dialog:
+
+> ⚠️ **Change Bill of Material?**
+> Components and Work Orders you have edited will be refilled from the new Bill of Material.
+> [Cancel] [Continue]
+
+Tidak ada menu baru, tidak ada perubahan database atau migrasi.
+
+### 1.5 Cara kerja (teknis)
+
+Semua perubahan ada di field `Select::make('bill_of_material_id')` pada `ManufacturingOrderForm`:
+
+1. **`afterStateUpdated`** sekarang menerima `$component` dan `$old`. Jika BoM lama terisi, nilainya berubah, dan `rawMaterialMoves` atau `workOrders` tidak kosong:
+   - nilai field dikembalikan ke BoM lama (`$set('bill_of_material_id', $old)`), sehingga tab belum tersentuh;
+   - modal konfirmasi dibuka lewat `mountAction('confirmBillOfMaterialChange', ['bill_of_material_id' => $state], ['schemaComponent' => $component->getKey()])`.
+
+   Jika syarat itu tidak terpenuhi, perilaku lama dijalankan (`applyBillOfMaterialDefaults()`).
+2. **`registerActions([...])`** menambahkan action `confirmBillOfMaterialChange` (modal konfirmasi warna warning). Saat **Continue** ditekan, BoM baru di-set lalu `applyBillOfMaterialDefaults()` dipanggil. **Cancel** tidak butuh kode tambahan karena nilai sudah dikembalikan di langkah 1.
+
+Pola ini mengikuti pola yang sudah ada di `plugins/webkul/crm/src/Filament/Concerns/ConfirmsTeamMoves.php`.
+
+### 1.6 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Field `bill_of_material_id`: tambah `registerActions()` (action konfirmasi) dan ubah `afterStateUpdated()` |
+| 2 | `plugins/webkul/manufacturing/resources/lang/en/filament/clusters/operations/resources/manufacturing-order.php` | Key baru `form.sections.general.bill-of-material-change.{heading,description,submit}` |
+| 3 | `plugins/webkul/manufacturing/resources/lang/ar/.../manufacturing-order.php` | Key yang sama (Arab) |
+| 4 | `plugins/webkul/manufacturing/resources/lang/es/.../manufacturing-order.php` | Key yang sama (Spanyol) |
+| 5 | `plugins/webkul/manufacturing/resources/lang/fr/.../manufacturing-order.php` | Key yang sama (Prancis) |
+| 6 | `plugins/webkul/manufacturing/resources/lang/pt_BR/.../manufacturing-order.php` | Key yang sama (Portugis Brasil) |
+| 7 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderBillOfMaterialChangeTest.php` | **Baru**: 4 test otomatis |
+
+### 1.7 Pengujian otomatis
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderBillOfMaterialChangeTest.php
+```
+
+Hasil terakhir: **4 passed (19 assertions)**.
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | Edit komponen lalu ganti BoM | Dialog muncul, BoM dan editan belum berubah |
+| 2 | Klik Continue | BoM berganti, komponen sesuai resep baru |
+| 3 | Klik Cancel | BoM tetap yang lama, editan utuh |
+| 4 | Tab kosong lalu ganti BoM | Tanpa dialog, BoM langsung berganti |
+
+> ⚠️ **PENTING sebelum menjalankan test:** helper test bawaan (`TestBootstrapHelper::ensureERPInstalled()`) menjalankan `migrate:fresh` di database yang dipakai test. Tanpa database test terpisah, **database dev akan terhapus**. Buat `.env.testing` (sudah ada di `.gitignore`) berisi salinan `.env` dengan:
+> ```
+> APP_ENV=testing
+> DB_DATABASE=aerouserp_test
+> ```
+> lalu buat database kosong `aerouserp_test`. Cek dengan:
+> ```bash
+> APP_ENV=testing php artisan tinker --execute="echo config('database.connections.mysql.database');"
+> ```
+> Output harus `aerouserp_test`.
+
+### 1.8 Pengujian manual
+
+**Persiapan**
+1. Login ke `/admin`, lalu install plugin **Manufacturing** dari menu **Plugins**.
+2. Buat produk bertipe Goods: `Meja`, `Kayu`, `Paku`.
+3. Buka **Manufacturing → Products → Bills of Materials** dan buat 2 resep untuk `Meja`:
+   - `RESEP-KAYU`: komponen Kayu, qty 2
+   - `RESEP-PAKU`: komponen Paku, qty 5
+
+**Langkah**
+1. Buka **Manufacturing → Operations → Manufacturing Orders → New**, lalu pilih Product `Meja`. BoM dan tab Components terisi otomatis.
+2. Di tab **Components**, ubah kolom **To Consume** menjadi `99`.
+3. Ganti field **Bill of Material** (bagian General) ke resep lainnya. Dialog harus muncul.
+4. Klik **Cancel**: BoM kembali ke resep lama dan nilai 99 tetap ada.
+5. Ulangi langkah 3, lalu klik **Continue**: BoM berganti dan Components berisi bahan dari resep baru.
+6. Hapus semua baris Components, lalu ganti BoM: tidak ada dialog, resep langsung berganti.
+
+### 1.9 Batasan / di luar cakupan
+
+- Mengganti **Product** (yang ikut mengganti BoM) **tidak** memunculkan peringatan.
+- Mengubah **Quantity** tetap menghitung ulang bahan dan menimpa editan tanpa peringatan.
+- Dialog muncul setiap kali tab terisi, tanpa mengecek apakah isinya benar-benar diedit. Ini disengaja karena perbandingan isi rapuh (key baris UUID, field tampilan).
+
+Kandidat pengembangan berikutnya: tambahkan peringatan yang sama untuk perubahan **Quantity**.
+
+---
+
+## 2. ERP-58 — Customer & Destination Country di Manufacturing Order
+
+**Modul:** Sales → Orders (halaman SO) dan Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-15
+
+### 2.1 Latar belakang
+
+Bagian produksi yang membuka MO perlu tahu barang itu **untuk customer siapa** dan **dikirim ke negara mana**, misalnya untuk label, packing ekspor, dan prioritas. Sebelumnya MO tidak menyimpan asal pesanannya.
+
+### 2.2 Masalah
+
+- MO tidak punya relasi ke Sales Order (SO).
+- **Tidak ada alur SO → MO.** `runManufactureRules()` di `inventories/src/Services/ProcurementRunner.php` kosong, dan route/rule *Manufacture* belum pernah dibuat. Jadi konfirmasi SO tidak pernah menghasilkan MO, dan semua MO dibuat manual.
+
+### 2.3 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Siapa yang memicu produksi | **PPIC**, lewat tombol di halaman SO (bukan otomatis saat SO dikonfirmasi) |
+| Satu SO berisi beberapa produk | **Satu MO per produk**. Baris dengan produk yang sama digabung |
+| Sumber negara | Negara **alamat utama customer** (`partners_partners.country_id`), bukan delivery address |
+| Negara customer diubah setelah MO dibuat | MO **ikut berubah**. Negara tidak disalin (tidak ada snapshot) |
+
+### 2.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Halaman SO yang sudah dikonfirmasi | Tidak ada cara membuat MO dari SO | Tombol **Create Manufacturing Orders** |
+| Klik tombol | — | MO **Draft** dibuat untuk tiap produk yang punya BoM dan belum punya MO dari SO ini |
+| Klik tombol lagi | — | Tidak ada MO ganda. Hanya produk yang baru ditambah yang dibuatkan MO |
+| Produk tanpa BoM | — | Dilewati dan disebutkan di notifikasi |
+| Bagian **General** MO (di bawah Product) | — | **Customer** (bisa diklik ke Quotation) dan **Destination Country**, hanya-baca |
+| MO dibuat manual dari menu Manufacturing | — | Customer & Destination Country kosong (`—`) |
+| Quotation (belum dikonfirmasi) | — | Tombol tidak tampil |
+
+MO yang dibuat dari SO:
+- **Origin** diisi nomor SO.
+- **Operation type** diambil dari BoM. Kalau BoM tidak menentukannya, dipakai tipe Manufacturing milik **warehouse SO**.
+- Komponen dan Work Order diisi dari BoM.
+
+### 2.5 Cara kerja (teknis)
+
+1. **Kolom `manufacturing_orders.sale_order_id`.** Kolom ini selalu dibuat. FK ke `sales_orders` (`nullOnDelete`) hanya ditambahkan kalau tabel sales sudah ada. Alasannya, manufacturing tidak bergantung pada sales: kalau Manufacturing dipasang lebih dulu, kolomnya tetap ada sehingga fitur tetap jalan.
+2. **Relasi** `Order::saleOrder()`. Customer dibaca dari `saleOrder.partner`, negara dari `saleOrder.partner.country`. Tidak ada kolom tambahan.
+3. **`Webkul\Manufacturing\Services\SaleOrderManufacturer::createFor()`** mengelompokkan baris SO per produk, melewati produk yang sudah punya MO (selain Cancel) untuk SO ini, lalu membuat MO dengan pola yang sama seperti `ManufacturingHelper::order()` (finished move, raw moves dari BoM, work order dari operasi BoM). Semuanya berjalan dalam satu transaksi.
+4. **Pemilihan BoM default** dipindah dari form ke `BillOfMaterial::defaultIdFor()`, supaya form MO dan service memakai logika yang sama.
+5. **`CreateManufacturingOrdersAction`** (plugin sales) tampil hanya jika plugin manufacturing terpasang dan SO berstatus Sales Order. Halaman Order mewarisi halaman Quotation, jadi tombol juga tampil di sana.
+
+### 2.6 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_15_000001_add_sale_order_id_to_manufacturing_orders_table.php` | **Baru**: kolom `sale_order_id` |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/src/Models/Order.php` | `sale_order_id` di fillable + relasi `saleOrder()` |
+| 4 | `plugins/webkul/manufacturing/src/Models/BillOfMaterial.php` | `defaultIdFor()` (dipindah dari form) |
+| 5 | `plugins/webkul/manufacturing/src/Services/SaleOrderManufacturer.php` | **Baru**: pembuat MO dari SO |
+| 6 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Field Customer & Destination Country di halaman Create/Edit, pakai `defaultIdFor()` |
+| 6b | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderInfolist.php` | Field Customer & Destination Country di halaman **View** (halaman yang terbuka saat baris MO diklik) |
+| 7 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/operations/resources/manufacturing-order.php` | Key `form.sections.general.fields.{customer,destination-country}` dan `infolist.sections.general.entries.{customer,destination-country}` |
+| 8 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Actions/CreateManufacturingOrdersAction.php` | **Baru**: tombol di SO |
+| 9 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Pages/{View,Edit}Quotation.php` | Daftarkan tombol |
+| 10 | `plugins/webkul/sales/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/orders/resources/quotation/actions/create-manufacturing-orders.php` | **Baru**: label & notifikasi |
+| 11 | `plugins/webkul/manufacturing/tests/Feature/Filament/SaleOrderManufacturingTest.php` | **Baru**: 9 test (7 skenario; tampilan dicek di halaman View dan Edit) |
+
+### 2.7 Pengujian otomatis
+
+Jalankan dengan database test terpisah (lihat peringatan di 1.7).
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/SaleOrderManufacturingTest.php
+```
+
+Hasil terakhir: **9 passed**. Regresi: semua test `manufacturing/tests/Feature/Filament` (**13 passed**), `sales/.../QuotationResourceTest.php`, dan `OrderResourceTest.php` lolos (**42 passed**), begitu juga `ManufacturingOrderTest` + `OneStepManufacturingOrderTest`. Diuji dengan dua urutan install plugin (Sales dulu dan Manufacturing dulu).
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | SO dengan Meja (3 + 2) dan Kursi (4) | 2 MO Draft, Meja qty 5, origin = nomor SO, komponen terisi |
+| 2 | Service dijalankan dua kali | Tidak ada MO ganda |
+| 3 | Produk tanpa BoM | Dilewati dan dilaporkan |
+| 4 | Buka MO dari SO (halaman View dan Edit), lalu negara customer diubah | Customer & negara tampil, negara ikut berubah |
+| 5 | MO manual | Customer kosong |
+| 6 | Klik tombol di halaman SO | MO terbuat dan notifikasi muncul |
+| 7 | Quotation (belum dikonfirmasi) | Tombol tersembunyi |
+
+### 2.8 Pengujian manual
+
+Bagian ini ditulis supaya bisa diikuti siapa pun di tim tanpa membaca kode. Setiap skenario berisi **langkah** dan **hasil yang diharapkan**. Tandai ✅/❌ pada tabel checklist di akhir.
+
+Istilah singkat:
+- **Quotation**: penawaran ke customer (belum jadi pesanan).
+- **Sales Order (SO)**: quotation yang sudah di-**Confirm** dan menjadi pesanan.
+- **Manufacturing Order (MO)**: perintah produksi.
+- **Bill of Material (BoM)**: resep produksi (bahan + langkah kerja).
+
+#### A. Persiapan (sekali saja)
+
+| No | Langkah | Cara cek |
+|---|---|---|
+| A1 | Di terminal proyek, jalankan `php artisan migrate`. | Muncul `DONE` untuk migrasi `add_sale_order_id_to_manufacturing_orders_table`, atau "Nothing to migrate" kalau sudah pernah dijalankan. |
+| A2 | Login ke `/admin` sebagai admin. | Dashboard terbuka. |
+| A3 | Buka menu **Plugins**. Pastikan **Sales**, **Inventory**, dan **Manufacturing** berstatus terpasang. | Ketiganya tampil sebagai *installed*. |
+| A4 | Buka **Contacts**, lalu cari `Tanaka Furniture`. Kalau belum ada, klik **New**, isi **Name** `Tanaka Furniture`, pilih tipe **Company**, isi **Country** `Japan`, lalu **Save**. | Kontak tersimpan dan kolom Country berisi **Japan**. |
+| A5 | Pastikan ada produk jadi bertipe **Goods** dengan BoM. Di dev lokal sudah ada **Meja (produk jadi)** dengan BoM *Kayu × 2* dan *Paku × 5*. Kalau belum ada, ikuti persiapan di 1.8. | Buka **Manufacturing → Products → Bills of Materials**. Ada BoM untuk produk tersebut. |
+| A6 | (Opsional, untuk skenario C) Siapkan produk Goods **tanpa BoM**, misalnya `Taplak Meja`. | Produk tidak muncul di daftar Bills of Materials. |
+
+> Catatan: MO dari SO memakai BoM **default** produk, yaitu yang pertama ditemukan. Untuk Meja di dev lokal, BoM itu adalah *Kayu × 2*.
+
+#### B. Tombol belum muncul di Quotation
+
+1. Buka **Sales → Orders → Quotations**, lalu klik **New**.
+2. Di bagian **General**, isi **Customer** dengan `Tanaka Furniture`.
+3. Di tab **Order Line → Products**, klik **Add Product**. Pilih **Meja (produk jadi)** dan isi **Quantity** `5`.
+4. (Opsional, skenario C) Klik **Add Product** lagi, lalu tambah baris `Taplak Meja` (produk tanpa BoM) dengan **Quantity** `1`.
+
+   > Satu produk hanya bisa dipilih **sekali** per quotation, karena produk yang sudah dipakai di baris lain tidak bisa dipilih lagi. Penggabungan qty per produk tetap ada di sistem, tetapi hanya teruji lewat test otomatis.
+5. Periksa tab **Other Information → Shipping → Warehouse**. Biarkan terisi warehouse default.
+6. Klik **Save**.
+
+**Hasil yang diharapkan**
+- Quotation tersimpan dengan nomor seperti `SO/00001`. **Catat nomor ini.**
+- Di tombol kanan atas **tidak ada** tombol **Create Manufacturing Orders**, karena dokumen masih Quotation.
+
+#### C. Membuat MO dari SO
+
+1. Di halaman quotation tadi, klik **Confirm**.
+2. Muncul notifikasi *Quotation confirmed*. Status berubah menjadi **Sales Order**.
+3. Sekarang muncul tombol **Create Manufacturing Orders** di kanan atas. Klik tombol itu.
+4. Muncul dialog konfirmasi: *"A draft manufacturing order will be created for each product that has a bill of material and no manufacturing order yet."* Klik **Confirm**.
+
+**Hasil yang diharapkan**
+- Notifikasi hijau: **"1 manufacturing order(s) created"**. Satu MO untuk Meja.
+- Kalau baris `Taplak Meja` ditambahkan: di bawah judul notifikasi tertulis **"Skipped (no bill of material): Taplak Meja"**.
+
+> Confirm SO juga membuat dokumen **Delivery** di Inventory. Itu perilaku bawaan dan tidak terkait fitur ini.
+
+#### D. Memeriksa isi MO
+
+1. Buka **Manufacturing → Operations → Manufacturing Orders**.
+2. Cari baris yang kolom **Source**-nya berisi nomor SO dari langkah B (misalnya `SO/00001`). Klik barisnya: halaman **View** MO terbuka.
+3. Field yang sama juga harus tampil di halaman **Edit** (tombol **Edit** di kanan atas).
+
+**Hasil yang diharapkan**
+
+| Bagian | Field | Nilai |
+|---|---|---|
+| Atas | Status | **Draft** |
+| General | Product | Meja (produk jadi) |
+| General | **Customer** | **Tanaka Furniture**, tampil sebagai link berwarna |
+| General | **Destination Country** | **Japan** |
+| General | Quantity | **5** |
+| General | Bill of Material | BoM default Meja |
+| Tab Components | Bahan | Sesuai BoM. Untuk resep *Kayu × 2*: **Kayu 10** (2 × 5) |
+| Daftar Manufacturing Orders | Kolom **Source** | Nomor SO |
+| Tab Work Orders | Langkah kerja | Sesuai operasi BoM (boleh kosong kalau BoM tidak punya operasi) |
+
+Customer dan Destination Country **tidak bisa diedit** di MO, karena keduanya hanya menampilkan data dari SO.
+
+#### E. Link Customer ke Quotation asal
+
+1. Di MO tadi, klik tulisan **Tanaka Furniture** di field Customer.
+
+**Hasil yang diharapkan:** halaman Sales Order asal (nomor dari langkah B) terbuka dalam mode view.
+
+#### F. Tidak ada MO ganda
+
+1. Kembali ke SO dari langkah B.
+2. Klik **Create Manufacturing Orders** lagi, lalu **Confirm**.
+
+**Hasil yang diharapkan**
+- Notifikasi kuning: **"No manufacturing order created"**.
+- Di daftar Manufacturing Orders tetap hanya **satu** MO dengan Source nomor SO tersebut.
+
+> Kalau MO itu di-**Cancel**, tombol akan membuatkan MO baru untuk produk tersebut. Ini disengaja.
+
+#### G. Negara ikut data customer terbaru
+
+1. Buka **Contacts → Tanaka Furniture**, ubah **Country** menjadi `Singapore`, lalu **Save**.
+2. Buka lagi MO dari langkah D (refresh halaman).
+
+**Hasil yang diharapkan:** **Destination Country** berubah menjadi **Singapore**. Setelah selesai, kembalikan Country ke `Japan`.
+
+#### H. MO manual tetap kosong
+
+1. Buka **Manufacturing → Operations → Manufacturing Orders → New**.
+2. Pilih Product **Meja (produk jadi)**, lalu **Save**.
+
+**Hasil yang diharapkan:** di bagian General, **Customer** dan **Destination Country** tampil **—**. Source juga kosong.
+
+#### I. Checklist
+
+| No | Skenario | Hasil yang diharapkan | ✅/❌ | Catatan |
+|---|---|---|---|---|
+| B | Quotation belum di-confirm | Tombol tidak tampil | | |
+| C | Klik Create Manufacturing Orders | "1 manufacturing order(s) created", produk tanpa BoM disebut | | |
+| D | Isi MO | Draft, Customer Tanaka Furniture, Country Japan, Qty 5, komponen sesuai BoM | | |
+| E | Klik Customer | Membuka SO asal | | |
+| F | Klik tombol kedua kali | "No manufacturing order created", tidak ada duplikat | | |
+| G | Ganti negara customer | Country di MO ikut berubah | | |
+| H | MO manual | Customer & Country "—" | | |
+
+Kalau ada hasil yang tidak sesuai, catat nomor SO/MO, screenshot halaman, dan langkah terakhir yang dilakukan.
+
+### 2.9 Batasan / di luar cakupan
+
+- MO dari tombol ini **tidak** terhubung ke delivery SO. Untuk MO otomatis yang terhubung ke delivery, lihat ERP-59 (section 3).
+- Mengubah qty di SO setelah MO dibuat **tidak** memperbarui MO.
+- Kalau Sales dipasang **setelah** Manufacturing, kolom `sale_order_id` tidak punya FK, sehingga SO yang dihapus meninggalkan id lama di MO. Fitur tetap berjalan.
+- Customer/Country belum tampil di tabel list MO.
+
+---
+
+## 3. ERP-59 — MO otomatis dari Sales Order
+
+**Modul:** Sales → Orders (Confirm quotation), Inventory → Products (Routes), Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-16
+
+### 3.1 Latar belakang
+
+Briket diproduksi per pesanan (*make-to-order*). Di ERP-58, MO baru dibuat setelah PPIC menekan tombol **Create Manufacturing Orders**. Untuk produk yang memang selalu diproduksi per pesanan, langkah manual itu bisa terlupa. Akibatnya pesanan sudah dikonfirmasi tetapi produksinya belum berjalan.
+
+### 3.2 Masalah
+
+- `ProcurementRunner::runManufactureRules()` (plugin inventories) masih kosong.
+- Belum ada rule dengan action **Manufacture**, dan belum ada route yang bisa dipasang di produk untuk menandai "produk ini diproduksi saat dipesan".
+
+### 3.3 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Pemicu | Tombol **Confirm** yang sudah ada di quotation. Tidak ada tombol baru |
+| Produk mana | Hanya produk yang dipasangi route **Manufacture** |
+| Stok briket sudah ada | MO **tetap** dibuat sebesar qty pesanan (MTO murni, stok diabaikan) |
+| Status MO | **Confirmed** |
+| Approval berjenjang | Belum ada di kode, jadi ditunda ke task terpisah |
+| Tombol ERP-58 | Tetap ada, untuk produk tanpa route Manufacture. Tidak membuat MO ganda |
+| Ubah file inti inventories | **Tidak**. Diisi lewat binding dari plugin manufacturing |
+
+### 3.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Confirm SO berisi produk dengan route **Manufacture** | Hanya delivery yang dibuat (dari stok) | Delivery **Waiting** + MO **Confirmed** untuk produk itu |
+| Confirm SO berisi produk tanpa route Manufacture | Delivery dari stok | Sama (tidak ada MO) |
+| Produk ber-route Manufacture tanpa BoM | — | Confirm menampilkan error "No bill of material found to manufacture …" |
+| MO selesai (Produce) | — | Delivery SO otomatis menjadi **Ready** |
+| Halaman quotation (View/Edit) | — | Field **Manufacturing Orders** berisi nomor MO sebagai link |
+| Customer & Destination Country di MO | Hanya MO dari tombol ERP-58 | Juga terisi di MO otomatis |
+
+### 3.5 Cara kerja (teknis)
+
+Alur mengikuti pola Odoo, yaitu MTO + Manufacture dalam satu route:
+
+```
+Confirm SO → procurement di lokasi Customer
+  → route Manufacture: "WH: Stock → Customers (Manufacture)" (PULL, Make To Order)
+      → delivery move WAITING → procurement di WH/Stock
+  → route Manufacture: "WH: Production → Stock" (action MANUFACTURE)
+      → runManufactureRules() → MO dibuat dan di-confirm, finished move → delivery move
+```
+
+1. **Route & rule.** `Manufacturing\Models\Warehouse::createManufactureToOrderRules()` membuat (atau memakai ulang) route **Manufacture** per company (`product_selectable`) dan dua rule per warehouse. Id rule disimpan di kolom yang sudah ada: `manufacture_mto_pull_id` dan `manufacture_pull_id`. Method ini dipanggil saat warehouse dibuat atau plugin di-install. Migrasi `2026_12_16_000001_create_manufacture_route_for_existing_warehouses` menambahkannya ke warehouse yang sudah ada.
+2. **Binding.** `ManufacturingServiceProvider::packageRegistered()` mem-bind `Inventory\Services\ProcurementRunner` ke `Manufacturing\Services\ProcurementRunner`, yang meng-override `runManufactureRules()`. File inventories tidak diubah.
+3. **Pembuatan MO.** Pembuatan MO di `SaleOrderManufacturer` (ERP-58) dipecah menjadi `createManufacturingOrder()`, yang dipakai bersama oleh tombol dan procurement. Untuk procurement: BoM default produk, `sale_order_id` dari procurement group SO, origin nomor SO, deadline dari SO. Delivery move diberi `created_order_id`, dan finished move MO di-chain ke delivery move. Setelah itu `OrderWorkflow::confirm()` dijalankan.
+4. **Link di quotation.** `QuotationInfolist::manufacturingOrdersEntry()` dipakai di infolist (View) dan form (Edit). Field hanya tampil kalau plugin manufacturing terpasang dan SO punya MO.
+
+### 3.6 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/src/Models/Warehouse.php` | `createManufactureToOrderRules()`, `resolveManufactureRouteId()`, konstanta `MANUFACTURE_ROUTE_NAME` |
+| 2 | `plugins/webkul/manufacturing/database/migrations/2026_12_16_000001_create_manufacture_route_for_existing_warehouses.php` | **Baru**: rule untuk warehouse yang sudah ada |
+| 3 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi, binding runner, hapus route Manufacture saat uninstall |
+| 4 | `plugins/webkul/manufacturing/src/Services/ProcurementRunner.php` | **Baru**: isi `runManufactureRules()` |
+| 5 | `plugins/webkul/manufacturing/src/Services/SaleOrderManufacturer.php` | Ekstrak `createManufacturingOrder()` + chain ke delivery |
+| 6 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/system.php` | Key `procurement.no-bill-of-material` |
+| 7 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Schemas/QuotationInfolist.php` | Field **Manufacturing Orders** (link) |
+| 8 | `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Schemas/QuotationForm.php` | Field yang sama di halaman Edit |
+| 9 | `plugins/webkul/sales/resources/lang/{en,ar,es,fr,pt_BR}/filament/clusters/orders/resources/quotation.php` | Key `infolist.section.general.entries.manufacturing-orders` |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/SaleOrderAutoManufacturingTest.php` | **Baru**: 6 test |
+
+### 3.7 Pengujian otomatis
+
+Jalankan dengan database test terpisah (lihat peringatan di 1.7).
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/SaleOrderManufacturingTest.php plugins/webkul/manufacturing/tests/Feature/SaleOrderAutoManufacturingTest.php
+```
+
+Hasil terakhir: lihat 3.10.
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | Confirm SO briket (route Manufacture + BoM), qty 5 | 1 MO Confirmed, qty 5, origin = nomor SO, customer & negara terisi, komponen 10, delivery Waiting dan ter-chain ke MO |
+| 2 | Produce MO (bahan tersedia) | Delivery menjadi Ready (Assigned) |
+| 3 | Produk tanpa route Manufacture | Tidak ada MO, delivery biasa |
+| 4 | Route Manufacture tanpa BoM | Confirm gagal dengan nama produk di pesan error |
+| 5 | Tombol ERP-58 setelah MO otomatis | Tidak ada MO ganda |
+| 6 | Halaman View quotation | Nomor MO tampil |
+
+> Catatan: menjalankan file `SaleOrderAutoManufacturingTest.php` **sendirian** kadang gagal saat install DB test (`Failed to open the referenced table 'calendars'`), sebelum kode fitur sempat dijalankan. Jalankan bersama `SaleOrderManufacturingTest.php` seperti perintah di atas.
+
+### 3.8 Pengujian manual
+
+Data contoh di bawah sesuai DB dev lokal: produk **Briket** (Goods, sudah punya BoM dengan bahan **Arang kelapa**) dan customer **Tanaka Furniture** (Country Japan, lihat 2.8 A4). Kalau datanya berbeda, ganti dengan produk Goods lain yang punya BoM.
+
+Lokasi checkbox route produk (dipakai di beberapa skenario):
+**Inventory → Products → Products** → klik produk → tombol **Edit** (kanan atas) → scroll ke **section Inventory** (kolom kiri, bukan tab) → kotak **Operations** → checkbox **Routes**. Section ini hanya tampil kalau **Product Type = Goods**. Checkbox tidak tampil di halaman View, hanya di Edit.
+
+#### A. Persiapan (sekali saja)
+
+| No | Langkah | Cara cek |
+|---|---|---|
+| A1 | Di terminal proyek, jalankan `php artisan migrate`. | Migrasi `create_manufacture_route_for_existing_warehouses` berstatus `DONE`, atau "Nothing to migrate" kalau sudah pernah dijalankan. |
+| A2 | Buka halaman **Edit** produk **Briket**, lalu lihat checkbox **Routes** (lokasi di atas). | Ada checkbox **Manufacture**. Kalau tidak ada, berarti A1 belum dijalankan. |
+| A3 | Buka **Manufacturing → Products → Bills of Materials**. | Ada BoM untuk **Briket**. |
+
+> Menu **Inventory → Configurations → Routes** hanya muncul kalau **Settings → Manage Warehouses → Multi Steps Routes** aktif. Menu ini **tidak** diperlukan untuk pengujian.
+
+#### B. MO lahir dari Confirm
+
+1. Buka halaman **Edit** produk **Briket**. Di checkbox **Routes**, **centang Manufacture**, lalu klik **Save**.
+2. Refresh halaman Edit produk itu. Pastikan **Manufacture** masih tercentang.
+3. Buka **Sales → Orders → Quotations → New**.
+4. Isi **Customer** `Tanaka Furniture`.
+5. Di tab **Order Line → Products**, klik **Add Product**, pilih **Briket**, isi **Quantity** `5`.
+6. Klik **Save**. Quotation tersimpan dengan nomor baru, misalnya `SO/00003`. **Catat nomor ini.**
+7. Klik **Confirm** di header (tombol yang sudah ada, bukan tombol baru).
+
+**Hasil yang diharapkan**
+- Notifikasi *Quotation confirmed*, dan status menjadi **Sales Order**.
+- Di **section General** paling atas (tempat nomor SO), muncul field **Manufacturing Orders** berisi nomor MO yang berwarna dan bisa diklik.
+- Kalau field tidak muncul: cek lagi langkah 1–2. Field ini hanya tampil kalau SO sudah punya MO.
+
+> SO yang dikonfirmasi **sebelum** route Manufacture dicentang tidak akan membuat MO belakangan. Untuk SO seperti itu, pakai tombol **Create Manufacturing Orders** (ERP-58).
+
+#### C. Isi MO
+
+1. Di quotation dari skenario B, klik nomor MO di field **Manufacturing Orders**. Cara lain: buka **Manufacturing → Operations → Manufacturing Orders**, lalu cari baris dengan **Source** = nomor SO.
+
+**Hasil yang diharapkan**
+
+| Bagian | Field | Nilai |
+|---|---|---|
+| Atas | Status | **Confirmed** |
+| General | Product | Briket |
+| General | Customer | **Tanaka Furniture** (link ke SO) |
+| General | Destination Country | **Japan** |
+| General | Quantity | **5** |
+| Tab Components | Bahan | **Arang kelapa 10**. BoM Briket = Arang kelapa × 2 per 1 Briket, jadi 2 × 5 = 10. Angka ini jumlah **bahan**, bukan jumlah produk jadi |
+| Daftar Manufacturing Orders | Kolom **Source** | Nomor SO |
+
+> Field **Source** di tab **Miscellaneous** adalah *lokasi* bahan baku (hanya tampil kalau setting Locations aktif), bukan nomor SO. Nomor SO tampil di kolom **Source** pada daftar MO, dan asal SO juga terlihat dari field **Customer** (link ke SO).
+
+#### D. Delivery menunggu produksi
+
+1. Kembali ke quotation dari skenario B, lalu buka tab **Deliveries** (navigasi di atas halaman SO).
+2. Buka delivery-nya.
+
+**Hasil yang diharapkan:** delivery berstatus **Waiting**, belum bisa dikirim.
+
+**Menyelesaikan MO** (perlu stok bahan):
+
+3. Tambah stok bahan: **Inventory → Operations → Adjustments → Quantities** → klik **Add Quantity** → pilih **Product** `Arang kelapa`, isi **Counted Quantity** `10` (minimal sejumlah Components di skenario C) → simpan. Di baris yang muncul, klik **Apply** supaya stok benar-benar masuk.
+   > Angka `0` / `-` di daftar produk adalah stok on hand. Untuk mengubah stok, ubah **Counted Quantity** di halaman Quantities lalu klik **Apply**.
+4. Buka MO dari skenario C (halaman View), lalu klik **Check Availability**. Komponen menjadi tersedia.
+5. Klik **Edit** di kanan atas. Di halaman **Edit**, klik **Produce All** (tombol ini **hanya ada di halaman Edit**, tidak di View). Kalau muncul dialog, klik **Confirm**.
+6. MO berstatus **Done**. Buka lagi delivery dari langkah 2.
+
+**Hasil yang diharapkan:** delivery menjadi **Ready**.
+
+#### E. Produk tanpa route Manufacture tidak membuat MO
+
+1. Buka halaman **Edit** produk Goods lain, misalnya **Meja (produk jadi)**. Pastikan **Manufacture** **tidak** tercentang di **Routes**.
+2. Buat quotation baru: Customer `Tanaka Furniture`, produk **Meja (produk jadi)** qty `1`, klik **Save**, lalu **Confirm**.
+
+**Hasil yang diharapkan:** field **Manufacturing Orders** tidak muncul, dan tidak ada MO baru dengan Source nomor SO ini.
+
+#### F. Produk ber-route Manufacture tanpa BoM
+
+1. Buka halaman **Edit** produk Goods yang **tidak punya BoM**, misalnya **Arang kelapa**. Centang **Manufacture** di **Routes**, lalu **Save**.
+2. Buat quotation baru dengan produk itu qty `1`, klik **Save**, lalu **Confirm**.
+
+**Hasil yang diharapkan:** notifikasi error *No bill of material found to manufacture Arang kelapa…*.
+
+3. **Bersihkan:** hapus centang **Manufacture** dari **Arang kelapa**, lalu **Save**. Quotation dari skenario ini boleh di-Cancel.
+
+#### G. Checklist
+
+| No | Skenario | Hasil yang diharapkan | ✅/❌ | Catatan |
+|---|---|---|---|---|
+| A | Persiapan | Checkbox Manufacture ada, BoM Briket ada | | |
+| B | Centang route + Confirm SO Briket | Link nomor MO tampil di section General quotation | | |
+| C | Isi MO | Confirmed, qty 5, Customer & Country terisi | | |
+| D | Delivery | Waiting, lalu Ready setelah MO selesai | | |
+| E | Produk tanpa route | Tidak ada MO | | |
+| F | Tanpa BoM | Error jelas | | |
+
+Kalau ada hasil yang tidak sesuai, catat nomor SO/MO, screenshot halaman, dan langkah terakhir yang dilakukan.
+
+### 3.9 Batasan / di luar cakupan
+
+- **Approval berjenjang** belum ada. Nanti cukup ditahan sebelum `OrderWorkflow::confirm()` di `Manufacturing\Services\ProcurementRunner`.
+- Konfirmasi SO di sistem ini **tidak** berjalan dalam satu transaksi (perilaku bawaan). Kalau error "tanpa BoM" muncul, status SO sudah menjadi Sales Order dan delivery sudah dibuat tanpa MO. Perbaiki BoM, lalu pakai tombol ERP-58.
+- Mengubah qty atau membatalkan SO **tidak** memperbarui atau membatalkan MO.
+- Rule memakai lokasi **WH/Stock**. Untuk warehouse dengan Manufacture 3 langkah atau Delivery 2/3 langkah, rantai MO → delivery belum disesuaikan (hanya teruji untuk 1 langkah).
+- `runBuyRules()` tetap kosong.
+
+### 3.10 Hasil test terakhir
+
+- ERP-58 + ERP-59 (`SaleOrderManufacturingTest` + `SaleOrderAutoManufacturingTest`): **15 passed**.
+- Regresi terfokus (`sales/.../Workflows/OneStepSaleOrderTest.php`, `ChainedPullRouteSaleOrderTest.php`, `manufacturing/.../Workflows/OneStepManufacturingOrderTest.php`): **30 passed**.
+- Belum dijalankan: suite penuh `manufacturing/tests/Feature`, `QuotationResourceTest`, `OrderResourceTest`, `inventories/.../Workflows`.
+
+---
+
+## 4. ERP-74 — Qty aktual MO penggilingan (pengganti ERP-60)
+
+**Modul:** Manufacturing → Products → Bills of Materials, Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-17
+
+### 4.1 Latar belakang
+
+Pada proses giling, arang masuk, hasil giling, abu, dan mogolan **ditimbang**. MO sebelumnya menghitung semua angka dari rasio BoM, sehingga stok di sistem berbeda dari hasil timbangan. Susut giling juga tidak terlihat.
+
+### 4.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| BoM mana yang kena | Hanya BoM dengan toggle **Actual quantity** menyala. BoM lain tetap memakai rasio |
+| Produk utama | Hasil giling (`Quantity` di General). Abu dan mogolan adalah by-product. Ketiganya masuk stok |
+| Arang masuk | Jumlah `To Consume` semua baris komponen |
+| Nol / kosong | Nol boleh untuk komponen dan by-product. Kosong ditolak. `Quantity` hasil giling tetap > 0 (lihat 4.7) |
+| Output > input | Ditolak saat simpan |
+| Lot | 1 MO = 1 lot. Nama lot arang dipakai untuk hasil giling, abu, dan mogolan. Lot di sistem terikat ke satu produk, jadi tiap produk punya record lot sendiri dengan **nama yang sama** (tidak memakai nomor batch baru) |
+| Komponen dari 2 lot atau lebih | Ditolak dengan pesan error yang menyebut nama-nama lotnya |
+| Setelah MO Confirmed/Done | Angka terkunci seperti biasa. Koreksi setelah Done nanti lewat Adjust Output (ERP-61, belum dibuat) |
+| Cetak & oven | Tidak dicatat di MO ini |
+
+### 4.3 Before / After
+
+| | Before | After (BoM ber-toggle) |
+|---|---|---|
+| Ubah `Quantity` di MO draft | Komponen dihitung ulang dari rasio | Komponen tidak berubah |
+| Ubah UoM MO draft | Komponen dihitung ulang | Tidak berubah |
+| Tab By-Products (draft) | Pratinjau baca-saja dari rasio | Tabel dengan kolom `To Produce` yang bisa diketik |
+| Simpan MO | Qty by-product dihitung dari rasio | Qty by-product = angka yang diketik |
+| Hasil giling + abu + mogolan > arang | Diterima | Error di field Quantity: *Output (…) cannot exceed the components consumed (…)* |
+| Susut giling | Tidak ada | Tampil di bawah Quantity: arang masuk − hasil giling (hanya baca, tanpa batas) |
+| Lot produk jadi | Nomor batch baru dari sequence kategori (ERP-42) | Nama lot arang komponen. Abu dan mogolan (kalau lot-tracked) memakai nama yang sama |
+
+BoM tanpa toggle tidak berubah sama sekali.
+
+### 4.4 Cara kerja (teknis)
+
+1. **Kolom baru** `uses_actual_quantity` (boolean, default false) di `manufacturing_bills_of_materials`. Toggle ada di form BoM, section General.
+2. **Form MO.** `quantity`, `uom_id`, dan `quantity_producing` tidak memanggil perhitungan rasio kalau BoM-nya ber-toggle. Tab By-Products menampilkan repeater `actual_byproducts` (bukan relasi, satu baris per by-product BoM) selama MO masih draft. Saat Edit, isinya diambil dari finished move by-product yang sudah ada. Validasi output ≤ input dipasang sebagai rule pada field `quantity`.
+3. **Simpan.** Halaman Create/Edit mengambil `actual_byproducts` dari data form, lalu di `afterCreate` / `afterSave` memanggil `Order::applyActualByproductQuantities()`. Method ini menulis `product_uom_qty` ke finished move per `byproduct_id`. Cara ini dipakai karena finished move dibuat ulang dari rasio setiap kali qty MO draft berubah (`computeFinishedMoves`). Saat produksi, qty by-product mengikuti `product_uom_qty` lewat `unit_factor`, jadi stok masuk sesuai timbangan.
+4. **Lot.** `Order::generateLot()` memakai `componentLotName()` (lot dari move line komponen) untuk BoM ber-toggle, dan `lotNamedFor()` membuat/memakai lot bernama sama untuk produk itu. `ProductionRecorder::stampByproductLots()` memasang lot yang sama ke move line by-product yang lot-tracked.
+
+### 4.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_17_000001_add_uses_actual_quantity_to_manufacturing_bills_of_materials_table.php` | **Baru**: kolom `uses_actual_quantity` |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/src/Models/BillOfMaterial.php` | Fillable + cast |
+| 4 | `plugins/webkul/manufacturing/src/Filament/Clusters/Products/Resources/BillsOfMaterialResource/Schemas/BillOfMaterialForm.php` | Toggle **Actual quantity** |
+| 5 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Lewati rasio, Susut giling, repeater by-product, validasi output ≤ input |
+| 6 | `.../ManufacturingOrderResource/Pages/CreateManufacturingOrder.php`, `EditManufacturingOrder.php` | Simpan qty by-product setelah create/save |
+| 7 | `plugins/webkul/manufacturing/src/Models/Order.php` | `generateLot()` memakai lot komponen, `componentLotName()`, `lotNamedFor()`, `applyActualByproductQuantities()` |
+| 8 | `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | `stampByproductLots()` |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/...` | Key `actual-quantity`, `actual-quantity-help`, `milling-loss`, `output-exceeds-input`, `system.order.multiple-component-lots` |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | **Baru**: 9 test |
+
+### 4.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | BoM tanpa toggle, Quantity 3 | Komponen ikut rasio (3), tidak ada tabel by-product aktual |
+| 2 | BoM ber-toggle, komponen 100 lalu Quantity 80 | Komponen tetap 100, Milling Loss tampil |
+| 3 | Simpan arang 100, giling 80, abu 12, mogolan 0 | Move: giling 80, abu 12, mogolan 0 |
+| 4 | Edit MO, abu 12 → 7, Save | Move abu 7 |
+| 5 | Arang 100, giling 80 + abu 15 + mogolan 6 | Error di Quantity, MO tidak tersimpan |
+| 6 | Abu kosong | Error required |
+| 7 | Arang lot `ARANG-001`, Confirm → Produce | Hasil giling, abu, mogolan ber-lot `ARANG-001` dan stok 80 / 12 / 5 |
+| 8 | Arang dari `ARANG-001` dan `ARANG-002` | `generateLot()` gagal dengan kedua nama lot di pesan |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate`.
+2. Buka **Manufacturing → Products → Bills of Materials** → BoM hasil giling → **Edit** → nyalakan **Actual quantity** → **Save**. BoM ini harus punya by-product Abu dan Mogolan (setting **By-Products** di Manufacturing → Settings → Operations harus aktif).
+3. Buat MO baru untuk hasil giling. Isi **To Consume** arang, **Quantity** hasil giling, lalu di tab **By-Products** isi **To Produce** abu dan mogolan. Cek **Milling Loss** di bawah Quantity.
+4. Coba isi angka output lebih besar dari arang, lalu **Save** → muncul error. Perbaiki angkanya, lalu **Save** lagi.
+5. Confirm → Check Availability → Produce. Cek di **Inventory → Products → Lots/Serial Numbers**: hasil giling, abu, dan mogolan memakai nama lot arang.
+
+### 4.7 Batasan / di luar cakupan
+
+- Perbandingan output ≤ input memakai angka mentah dan menganggap semua UoM sama (kg). Konversi per baris belum ada.
+- `Quantity` hasil giling tetap minimal 0.0001. Kalau nol, qty by-product saat produksi menjadi nol karena dihitung lewat `unit_factor`.
+- Angka hanya bisa diketik selama MO **Draft**. Adjust Output setelah Done ada di ERP-61.
+- Kalau produk utama tidak lot-tracked, tidak ada lot yang disalin (perilaku `setQuantities()` bawaan).
+- MO dari Sales Order (ERP-59) tidak melewati form, jadi qty by-product-nya tetap dari rasio sampai diedit di form.
+
+### 4.8 Hasil test terakhir
+
+- `ManufacturingOrderActualQuantityTest`: **9 passed** (termasuk skenario F lewat tombol Produce All di halaman Edit).
+- Suite penuh `plugins/webkul/manufacturing/tests`: **122 passed (432 assertions)**.
+
+---
+
+## 5. ERP-75 — Peringatan total susut di MO briket
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Manufacturing → Settings → Operations
+**Tanggal:** 2026-12-17
+
+### 5.1 Latar belakang
+
+Batas susut 25% berlaku dari **arang masuk sampai briket jadi**. Arang masuk tercatat di MO giling, briket jadi di MO briket, dan keduanya terhubung lewat lot (ERP-74: hasil giling memakai nama lot arang). Sebelumnya tidak ada yang menghitung susut total per lot, jadi lot yang susutnya berlebihan tidak terlihat.
+
+### 5.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Batas | Disimpan di **Settings → Operations** (`max_total_loss_percent`), nilai awal 25%. Admin bisa mengubah |
+| Di atas batas | Banner peringatan + satu baris di Chatter. MO tetap bisa disimpan, tanpa alasan wajib, tanpa approval |
+| MO briket khusus? | **Tidak.** Semua MO ber-toggle *Actual quantity* diperlakukan sama. Total Loss muncul hanya kalau lot komponennya dihasilkan MO ber-toggle lain (MO hulu). MO giling memakai arang beli → tidak punya hulu → tidak kena batas |
+| Label | "Milling Loss" diganti **Process Loss** (di MO giling = susut giling, di MO briket = susut oven). Tambahan **Total Loss** |
+| Kapan dihitung | Lot komponen baru ada setelah **Check Availability**. Sebelum itu Total Loss dan banner tidak tampil |
+| Kapan Chatter ditulis | Saat **Save** dan saat **Produce**, bila di atas batas. Tiap kejadian = satu baris |
+
+### 5.3 Before / After
+
+| | Before | After |
+|---|---|---|
+| Susut di form MO ber-toggle | Milling Loss, kg saja | Process Loss, kg + % |
+| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling − Quantity briket, kg + % |
+| Total Loss > batas | — | Banner di atas stepper status (lot, Total Loss, batas, Process Loss) |
+| Save / Produce di atas batas | — | Satu baris note di Chatter MO dengan teks yang sama |
+| Settings → Operations | 3 toggle | + field **Maximum Total Loss** (%) |
+
+### 5.4 Cara kerja (teknis)
+
+1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = Σ `quantity` raw-material move MO hulu − `quantity` MO ini, % terhadap arang masuk. Batas dibandingkan dengan `>` (25% pas tidak memicu).
+2. **MO hulu.** `Order::upstreamActualOrder()` mengambil `lot_id` dari move line komponen, lalu mencari MO lain (bukan cancel, BoM ber-toggle) dengan `producing_lot_id` tersebut. Lot dicocokkan per record (bukan nama), sehingga MO briket sendiri (lot briket bernama sama) tidak ikut terhitung.
+3. **Teks peringatan.** `Order::totalLossWarning()` mengembalikan teks atau null; dipakai banner (`Callout`) dan `Order::logTotalLossWarning()` (Chatter, `type = note`).
+4. **Hook.** `EditManufacturingOrder::afterSave()` dan akhir `ProductionRecorder::record()`.
+
+### 5.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/settings/2026_12_17_000002_add_max_total_loss_percent_to_manufacturing_operation_settings.php` | **Baru**: setting `max_total_loss_percent` = 25 |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan settings migration |
+| 3 | `plugins/webkul/manufacturing/src/Settings/OperationSettings.php` | Property `max_total_loss_percent` |
+| 4 | `plugins/webkul/manufacturing/src/Filament/Clusters/Settings/Pages/ManageOperations.php` | Field Maximum Total Loss (0–100, %) |
+| 5 | `plugins/webkul/manufacturing/src/Models/Order.php` | `upstreamActualOrder()`, `totalLoss()`, `totalLossWarning()`, `logTotalLossWarning()`, `formatLoss()` |
+| 6 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Banner `Callout`, Process Loss (ganti Milling Loss), Total Loss |
+| 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php` | Chatter saat Save |
+| 8 | `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | Chatter saat Produce |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/...` | Key `process-loss`, `total-loss`, `total-loss-warning.heading`, `system.order.total-loss-warning`, `max-total-loss-percent` (key `milling-loss` dihapus) |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php` | **Baru**: 5 test |
+| 11 | `.../tests/Feature/Filament/ManageOperationsSettingsTest.php`, `ManufacturingOrderActualQuantityTest.php` | +1 test setting; label Process Loss |
+
+### 5.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | MO giling arang 100 → giling 80 | Process Loss `20 kg (20%)`, tanpa Total Loss |
+| 2 | Lot ARANG-001: arang 100 → giling 80 → briket 70 | Total Loss `30 kg (30%)`, banner tampil, Save → 1 baris Chatter |
+| 3 | Sama, briket 78 | Total Loss `22 kg (22%)`, tanpa banner, tanpa Chatter |
+| 4 | Batas diubah ke 35%, briket 70 | Tanpa peringatan |
+| 5 | Produce MO briket 70 | 1 baris Chatter |
+| 6 | Settings page, isi 30 → Save | Tersimpan 30 |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate` (settings migration ikut jalan).
+2. **Manufacturing → Settings → Operations** → cek field **Maximum Total Loss** = 25.
+3. Jalankan alur ERP-74 untuk MO giling sampai Done (lot arang mis. `ARANG-001`).
+4. Buat MO briket (BoM briket ber-toggle *Actual quantity*, komponen hasil giling). Isi To Consume dan Quantity briket → Confirm → Check Availability (lot ARANG-001 ter-reserve).
+5. Buka MO briket: Process Loss dan Total Loss tampil di section General. Kalau Total Loss > batas, banner kuning tampil di atas stepper. **Save** → cek Chatter.
+
+### 5.7 Batasan / di luar cakupan
+
+- Satu tingkat hulu saja (giling → briket). Semua angka dianggap kg, tanpa konversi UoM (sama dengan ERP-74).
+- Tidak ada dedupe Chatter: Save berulang di atas batas = baris berulang.
+- Banner dan angka hanya di form Edit, tidak di halaman View.
+- Total Loss membaca `quantity` MO yang tersimpan. Di MO briket draft (belum reserve) tidak ada lot, jadi belum tampil.
+
+### 5.8 Hasil test terakhir
+
+- `ManufacturingOrderTotalLossTest` + `ManageOperationsSettingsTest` + `ManufacturingOrderActualQuantityTest`: **21 passed (95 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **129 passed (465 assertions)**.
+
+---
+
+## 6. ERP-76 — Approval timbangan MO giling
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Settings → Roles
+**Tanggal:** 2026-12-17
+
+### 6.1 Latar belakang
+
+Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok serta hitungan susut (ERP-75). Belum ada pihak yang bertanggung jawab atas angka tersebut. Persetujuan dibuat untuk **pertanggungjawaban**, bukan untuk menolak atau menahan MO.
+
+### 6.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| MO mana yang kena | MO dengan BoM ber-toggle **Actual quantity** (bukan Cancel) |
+| Izin | Tiga izin di Role: `fill_weighing` (isi), `approve_weighing_milling` (SPV Giling), `approve_weighing_raw_material` (SPV Bahan Baku). SPV giling: isi + setujui giling. SPV bahan baku: setujui bahan baku |
+| Field yang dikunci | `Quantity`, `To Consume` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
+| Kapan terkunci | Setelah **kedua** persetujuan ada, atau user tidak punya izin isi. Hanya berlaku saat Draft; setelah Confirm field memang sudah terkunci |
+| Satu orang dua tanda | Tidak boleh |
+| Buka persetujuan | Tiap pihak hanya membuka tandanya sendiri. Field terbuka lagi |
+| Angka berubah setelah ada persetujuan | Semua persetujuan dihapus otomatis saat Save + catatan Chatter |
+| Confirm / Produce | Tidak menunggu persetujuan |
+| Setelah Done | Koreksi lewat Adjust Output (ERP-61, belum dibuat). ERP-61 cukup memanggil `Order::resetWeighingApproval()` |
+
+### 6.3 Before / After
+
+| | Before | After (MO giling) |
+|---|---|---|
+| Header Edit/View | — | Tombol **Raw Material Supervisor** dan **Milling Supervisor** dengan badge Pending/Approved; tooltip nama + waktu |
+| Klik tombol (belum setuju, punya izin) | — | Modal konfirmasi → tersetujui |
+| Klik tombol (tanda sendiri) | — | Modal **Reopen approval** → tanda dihapus |
+| Tanpa izin isi | Bisa edit angka draft | Angka read-only |
+| Dua persetujuan lengkap | — | Angka read-only untuk semua |
+| Save dengan angka berubah | — | Persetujuan yang ada dihapus |
+| Chatter | — | Note tiap Approve, Reopen, dan reset otomatis (nama + waktu dari author note) |
+| Approve saat angka di form belum di-Save | — | Ditolak: *Save your changes first*, angka di layar tetap |
+
+### 6.4 Cara kerja (teknis)
+
+1. **Kolom** `milling_approved_by/at`, `raw_material_approved_by/at` di `manufacturing_orders` (tidak di `$fillable`, diisi lewat `forceFill`, jadi tidak bisa diset dari form).
+2. **Migrasi** yang sama membuat ketiga izin (guard `web`, nama format Shield `fill_weighing_manufacturing_manufacturing::order` dst., supaya tampil di halaman Roles) dan memberikannya ke role default (Admin), supaya admin lama tetap bisa mengisi angka.
+3. **`Order`**: `needsWeighingApproval()`, `isWeighingApproved()`, `canApproveWeighing()`, `canRevokeWeighing()`, `approveWeighing()`, `revokeWeighing()`, `resetWeighingApproval()`, `weighingSnapshot()`.
+4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `product_uom_qty` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
+5. **Header**: `WeighingApprovalAction::forSlot('raw_material'|'milling')` di halaman Edit dan View. Yang disetujui adalah angka yang **tersimpan**. Kalau angka timbangan di form berbeda dari yang tersimpan (belum Save), Approve ditolak dengan notifikasi *Save your changes first* dan angka di layar tidak diubah.
+6. **Reset**: `EditManufacturingOrder::beforeSave()` menyimpan `weighingSnapshot()`, `afterSave()` membandingkan dan memanggil `resetWeighingApproval()` bila berbeda.
+
+### 6.5 File terdampak
+
+| No | File | Perubahan |
+|---|---|---|
+| 1 | `plugins/webkul/manufacturing/database/migrations/2026_12_17_000003_add_weighing_approval_to_manufacturing_orders_table.php` | **Baru**: 4 kolom + 3 izin untuk role default |
+| 2 | `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| 3 | `plugins/webkul/manufacturing/config/filament-shield.php` | 3 izin baru di `ManufacturingOrderResource` |
+| 4 | `plugins/webkul/manufacturing/src/Policies/OrderPolicy.php` | `fillWeighing`, `approveWeighingMilling`, `approveWeighingRawMaterial` |
+| 5 | `plugins/webkul/manufacturing/src/Models/Order.php` | Relasi approver + method approval |
+| 6 | `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Actions/WeighingApprovalAction.php` | **Baru**: tombol approval per pihak |
+| 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php`, `ViewManufacturingOrder.php` | Tombol di header; reset saat angka berubah (Edit) |
+| 8 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | `isWeighingLocked()` pada field timbangan |
+| 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/system.php` + `filament/clusters/operations/actions/weighing-approval.php` | Teks Chatter, nama pihak, modal (file action **baru**) |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 8 test |
+
+### 6.6 Pengujian
+
+```bash
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php
+```
+
+| No | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| 1 | SPV Giling setuju, lalu SPV Bahan Baku setuju | Field masih terbuka setelah tanda pertama; terkunci setelah kedua; 2 note Chatter |
+| 2 | User tanpa izin isi | Quantity read-only |
+| 3 | User dengan kedua izin setuju sebagai giling | Tombol bahan baku disabled |
+| 4 | SPV Bahan Baku setuju lalu buka lagi | Tanda bahan baku kosong, tanda giling tetap, note "reopened", field terbuka |
+| 5 | Save tanpa perubahan / Quantity 80 → 75 | Tanpa perubahan: persetujuan tetap. Berubah: persetujuan dihapus + note |
+| 6 | Confirm tanpa persetujuan | MO Confirmed |
+| 7 | BoM tanpa Actual quantity | Tombol tidak tampil |
+| 8 | Quantity / abu diubah tanpa Save lalu Approve | Ditolak, notifikasi *Save your changes first*, angka di form tetap, belum tersetujui |
+
+Pengujian manual singkat:
+1. Jalankan `php artisan migrate`.
+2. **Settings → Roles**: beri role SPV Giling izin *Fill Weighing* + *Approve Weighing Milling*, role SPV Bahan Baku izin *Approve Weighing Raw Material* (di bagian Manufacturing Order).
+3. Login SPV Giling → buka MO giling draft → isi angka → **Save** → klik **Milling Supervisor** → Approve.
+4. Login SPV Bahan Baku → buka MO yang sama → angka read-only → klik **Raw Material Supervisor** → Approve. Cek Chatter.
+5. Klik lagi tombol sendiri → **Reopen approval** → angka bisa diedit SPV Giling lagi.
+
+### 6.7 Batasan / di luar cakupan
+
+- Koreksi setelah Done menunggu ERP-61; pengait `resetWeighingApproval()` sudah ada.
+- MO dibuat dari Sales Order (ERP-59) atau halaman Create tidak dicek izin isi; penguncian berlaku di halaman Edit.
+- Instalasi yang sudah jalan: izin baru otomatis diberikan ke role Admin lewat migrasi; role lain diatur manual.
+
+### 6.8 Hasil test terakhir
+
+- `ManufacturingOrderWeighingApprovalTest`: **8 passed (111 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **137 passed (576 assertions)**.
+
+---
+
+## Catatan lingkungan lokal
+
+- `.env.testing` → database test `aerouserp_test` (tidak di-commit).
+- `docs/superpowers/plans/localpath.md` → catatan pribadi, dimasukkan ke `.gitignore`.

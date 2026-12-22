@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Total loss above limit',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'General',
                 'fields' => [
                     'product'                => 'Product',
+                    'customer'               => 'Customer',
+                    'destination-country'    => 'Destination Country',
                     'quantity'               => 'Quantity',
                     'uom'                    => 'UoM',
                     'bill-of-material'       => 'Bill of Material',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'To Produce',
                     'to-produce-placeholder' => 'Image preview',
                     'uom-placeholder'        => 'UoM',
+                    'process-loss'           => 'Process Loss',
+                    'total-loss'             => 'Total Loss',
+                    'output-exceeds-input'   => 'Output (:output) cannot exceed the components consumed (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Change Bill of Material?',
+                    'description' => 'Components and Work Orders you have edited will be refilled from the new Bill of Material.',
+                    'submit'      => 'Continue',
                 ],
             ],
         ],
@@ -30,13 +44,14 @@ return [
                 'add-action'   => 'Add a line',
                 'process-note' => 'Components will be generated as the manufacturing process is built.',
                 'columns'      => [
-                    'component'          => 'Product',
-                    'from'               => 'From',
-                    'to-consume'         => 'To Consume',
-                    'to-consume-tooltip' => 'Insufficient quantity available',
-                    'quantity'           => 'Quantity',
-                    'uom'                => 'UoM',
-                    'forecast'           => 'Forecast',
+                    'component'                       => 'Product',
+                    'from'                            => 'From',
+                    'to-consume'                      => 'To Consume',
+                    'to-consume-tooltip'              => 'Insufficient quantity available',
+                    'to-consume-not-reserved-tooltip' => 'Not fully reserved: :reserved of :required :uom reserved',
+                    'quantity'                        => 'Quantity',
+                    'uom'                             => 'UoM',
+                    'forecast'                        => 'Forecast',
                 ],
             ],
             'work-orders' => [
@@ -123,6 +138,17 @@ return [
                     'title' => 'Manufacturing order deleted',
                     'body'  => 'The manufacturing order has been deleted successfully.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'Manufacturing order cannot be deleted',
+                    'description'  => 'Only draft manufacturing orders can be deleted. This order is :state and already has work orders and stock moves. Cancel it instead.',
+                    'close'        => 'Close',
+                ],
+
+                'failed' => [
+                    'title' => 'Manufacturing order cannot be deleted',
+                    'body'  => 'This manufacturing order is still used by other records. Cancel it instead.',
+                ],
             ],
         ],
 
@@ -132,6 +158,9 @@ return [
                     'title' => 'Manufacturing orders deleted',
                     'body'  => 'The selected manufacturing orders have been deleted successfully.',
                 ],
+
+                'not-deletable' => '{1} :count manufacturing order is not a draft and was not deleted. Cancel it instead.|[2,*] :count manufacturing orders are not drafts and were not deleted. Cancel them instead.',
+                'failed'        => '{1} :count manufacturing order is still used by other records and was not deleted.|[2,*] :count manufacturing orders are still used by other records and were not deleted.',
             ],
         ],
     ],
@@ -142,6 +171,8 @@ return [
                 'title'   => 'General',
                 'entries' => [
                     'product'                  => 'Product',
+                    'customer'                 => 'Customer',
+                    'destination-country'      => 'Destination Country',
                     'scheduled-date'           => 'Scheduled Date',
                     'responsible'              => 'Responsible',
                     'quantity'                 => 'Quantity',

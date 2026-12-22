@@ -26,12 +26,25 @@ return [
         'impossible-to-plan'         => 'Impossible to plan the work order. Please check the work center availabilities.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'No bill of material found to manufacture :product. Create one, or remove the Manufacture route from the product.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'You cannot have :product as the finished product and in the Byproducts',
         'missing-lot-serial-number'                => 'You need to supply Lot/Serial Number for products and "consume" them: :missing_products',
         'serial-number-already-produced'           => 'This serial number for product :product has already been produced',
         'byproduct-serial-number-already-produced' => 'The serial number :number used for byproduct :product has already been produced',
         'component-serial-number-consumed'         => 'The serial number :number used for component :component has already been consumed',
+        'multiple-component-lots'                  => 'This manufacturing order uses actual quantities and must consume a single lot, but its components use several: :lots',
+        'total-loss-warning'                       => 'Lot :lot: total loss :total_loss is above the :limit% limit. Process loss: :process_loss.',
+        'weighing-approved'                        => ':role approved the weighing.',
+        'weighing-revoked'                         => ':role reopened the weighing approval.',
+        'weighing-reset'                           => 'Weighing numbers changed, so both approvals were reopened.',
+        'weighing-slots'                           => [
+            'raw_material' => 'Raw Material Supervisor',
+            'milling'      => 'Milling Supervisor',
+        ],
         'components-availability'                  => [
             'available'     => 'Available',
             'not-available' => 'Not Available',

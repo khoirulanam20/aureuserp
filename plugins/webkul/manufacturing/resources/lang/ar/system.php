@@ -26,12 +26,25 @@ return [
         'impossible-to-plan'         => 'يستحيل تخطيط أمر العمل. يرجى التحقق من توافر مراكز العمل.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'لم يتم العثور على قائمة مواد لتصنيع :product. أنشئ واحدة أو أزل مسار التصنيع من المنتج.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'لا يمكنك تعيين :product كمنتج نهائي وفي المنتجات الثانوية في نفس الوقت',
         'missing-lot-serial-number'                => 'يجب توفير رقم الدُفعة/التسلسل للمنتجات و"استهلاكها": :missing_products',
         'serial-number-already-produced'           => 'الرقم التسلسلي للمنتج :product تم إنتاجه بالفعل',
         'byproduct-serial-number-already-produced' => 'الرقم التسلسلي :number المستخدم للمنتج الثانوي :product تم إنتاجه بالفعل',
         'component-serial-number-consumed'         => 'الرقم التسلسلي :number المستخدم للمكوّن :component تم استهلاكه بالفعل',
+        'multiple-component-lots'                  => 'يستخدم أمر التصنيع هذا الكميات الفعلية ويجب أن يستهلك دفعة واحدة، لكن مكوناته تستخدم عدة دفعات: :lots',
+        'total-loss-warning'                       => 'الدفعة :lot: إجمالي الفاقد :total_loss أعلى من الحد :limit%. فاقد العملية: :process_loss.',
+        'weighing-approved'                        => 'وافق :role على الوزن.',
+        'weighing-revoked'                         => 'أعاد :role فتح موافقة الوزن.',
+        'weighing-reset'                           => 'تغيرت أرقام الوزن، لذلك أُعيد فتح الموافقتين.',
+        'weighing-slots'                           => [
+            'raw_material' => 'مشرف المواد الخام',
+            'milling'      => 'مشرف الطحن',
+        ],
         'components-availability'                  => [
             'available'     => 'متاح',
             'not-available' => 'غير متاح',

@@ -26,12 +26,25 @@ return [
         'impossible-to-plan'         => 'Impossible de planifier l\'ordre de travail. Veuillez vérifier les disponibilités du poste de travail.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'Aucune nomenclature trouvée pour fabriquer :product. Créez-en une ou retirez la route Fabriquer du produit.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'Vous ne pouvez pas avoir :product comme produit fini et dans les sous-produits',
         'missing-lot-serial-number'                => 'Vous devez fournir un numéro de lot/série pour les produits et les "consommer" : :missing_products',
         'serial-number-already-produced'           => 'Ce numéro de série pour le produit :product a déjà été produit',
         'byproduct-serial-number-already-produced' => 'Le numéro de série :number utilisé pour le sous-produit :product a déjà été produit',
         'component-serial-number-consumed'         => 'Le numéro de série :number utilisé pour le composant :component a déjà été consommé',
+        'multiple-component-lots'                  => 'Cet ordre de fabrication utilise des quantités réelles et doit consommer un seul lot, mais ses composants en utilisent plusieurs : :lots',
+        'total-loss-warning'                       => 'Lot :lot : la perte totale :total_loss dépasse la limite de :limit%. Perte du procédé : :process_loss.',
+        'weighing-approved'                        => ':role a approuvé la pesée.',
+        'weighing-revoked'                         => ':role a rouvert l\'approbation de la pesée.',
+        'weighing-reset'                           => 'Les chiffres de pesée ont changé, les deux approbations ont donc été rouvertes.',
+        'weighing-slots'                           => [
+            'raw_material' => 'Superviseur matières premières',
+            'milling'      => 'Superviseur broyage',
+        ],
         'components-availability'                  => [
             'available'     => 'Disponible',
             'not-available' => 'Non disponible',

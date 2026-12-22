@@ -26,12 +26,25 @@ return [
         'impossible-to-plan'         => 'Imposible planificar la orden de trabajo. Compruebe la disponibilidad del centro de trabajo.',
     ],
 
+    'procurement' => [
+        'no-bill-of-material' => 'No se encontró una lista de materiales para fabricar :product. Cree una o quite la ruta Fabricar del producto.',
+    ],
+
     'order' => [
         'product-in-byproducts'                    => 'No se puede tener :product como producto terminado y en los subproductos',
         'missing-lot-serial-number'                => 'Debe proporcionar un número de lote/serie para los productos y "consumirlos": :missing_products',
         'serial-number-already-produced'           => 'Este número de serie para el producto :product ya se ha producido',
         'byproduct-serial-number-already-produced' => 'El número de serie :number utilizado para el subproducto :product ya se ha producido',
         'component-serial-number-consumed'         => 'El número de serie :number utilizado para el componente :component ya se ha consumido',
+        'multiple-component-lots'                  => 'Esta orden de fabricación usa cantidades reales y debe consumir un solo lote, pero sus componentes usan varios: :lots',
+        'total-loss-warning'                       => 'Lote :lot: la merma total :total_loss supera el límite de :limit%. Merma del proceso: :process_loss.',
+        'weighing-approved'                        => ':role aprobó el pesaje.',
+        'weighing-revoked'                         => ':role reabrió la aprobación del pesaje.',
+        'weighing-reset'                           => 'Las cifras de pesaje cambiaron, así que se reabrieron ambas aprobaciones.',
+        'weighing-slots'                           => [
+            'raw_material' => 'Supervisor de materia prima',
+            'milling'      => 'Supervisor de molienda',
+        ],
         'components-availability'                  => [
             'available'     => 'Disponible',
             'not-available' => 'No disponible',

@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Number;
 use Webkul\Chatter\Traits\HasChatter;
 use Webkul\Chatter\Traits\HasLogActivity;
 use Webkul\Field\Traits\HasCustomFields;
@@ -31,7 +32,10 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderReservationState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkOrderProductionAvailability;
 use Webkul\Manufacturing\Enums\WorkOrderState;
+use Webkul\Manufacturing\Services\LotNumberService;
+use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\Product\Enums\ProductType;
+use Webkul\Sale\Models\Order as SaleOrder;
 use Webkul\Security\Models\User;
 use Webkul\Security\Support\OwnerSource;
 use Webkul\Security\Traits\HasOwnershipScope;
@@ -75,23 +79,31 @@ class Order extends Model
         'assigned_user_id',
         'company_id',
         'order_point_id',
+        'sale_order_id',
         'creator_id',
     ];
 
     protected $casts = [
-        'priority'           => ManufacturingOrderPriority::class,
-        'state'              => ManufacturingOrderState::class,
-        'reservation_state'  => ManufacturingOrderReservationState::class,
-        'consumption'        => BillOfMaterialConsumption::class,
-        'is_planned'         => 'boolean',
-        'is_locked'          => 'boolean',
-        'quantity'           => 'decimal:4',
-        'quantity_producing' => 'decimal:4',
-        'product_uom_qty'    => 'decimal:4',
-        'deadline_at'        => 'datetime',
-        'started_at'         => 'datetime',
-        'finished_at'        => 'datetime',
+        'priority'                 => ManufacturingOrderPriority::class,
+        'state'                    => ManufacturingOrderState::class,
+        'reservation_state'        => ManufacturingOrderReservationState::class,
+        'consumption'              => BillOfMaterialConsumption::class,
+        'is_planned'               => 'boolean',
+        'is_locked'                => 'boolean',
+        'quantity'                 => 'decimal:4',
+        'quantity_producing'       => 'decimal:4',
+        'product_uom_qty'          => 'decimal:4',
+        'deadline_at'              => 'datetime',
+        'started_at'               => 'datetime',
+        'finished_at'              => 'datetime',
+        'milling_approved_at'      => 'datetime',
+        'raw_material_approved_at' => 'datetime',
     ];
+
+    /**
+     * Weighing approval slots, in the order they are shown.
+     */
+    public const WEIGHING_APPROVAL_SLOTS = ['raw_material', 'milling'];
 
     public function ownershipSources(): array
     {
@@ -186,9 +198,24 @@ class Order extends Model
         return $this->belongsTo(ProcurementGroup::class, 'procurement_group_id');
     }
 
+    public function saleOrder(): BelongsTo
+    {
+        return $this->belongsTo(SaleOrder::class, 'sale_order_id');
+    }
+
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function millingApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'milling_approved_by');
+    }
+
+    public function rawMaterialApprover(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'raw_material_approved_by');
     }
 
     public function workOrders(): HasMany
@@ -539,6 +566,14 @@ class Order extends Model
 
             return;
         }
+    }
+
+    /**
+     * Only a draft order can be deleted; once confirmed it owns work orders and stock moves and has to be cancelled instead.
+     */
+    public function isDeletable(): bool
+    {
+        return $this->state === ManufacturingOrderState::DRAFT;
     }
 
     /**
@@ -1179,18 +1214,255 @@ class Order extends Model
 
     public function generateLot()
     {
-        $name = Lot::getNextSerial($this->company, $this->product);
+        $componentLotName = $this->billOfMaterial?->uses_actual_quantity ? $this->componentLotName() : null;
 
         $this->update([
-            'producing_lot_id' => Lot::create([
-                'product_id' => $this->product_id,
-                'name'       => $name,
-            ])->id,
+            'producing_lot_id' => $componentLotName
+                ? $this->lotNamedFor($componentLotName, $this->product_id)->id
+                : Lot::create([
+                    'product_id' => $this->product_id,
+                    'company_id' => $this->company_id,
+                    'name'       => LotNumberService::next($this->company, $this->product),
+                ])->id,
         ]);
 
         if ($this->product->tracking === ProductTracking::SERIAL) {
             $this->setQuantityProducing();
         }
+    }
+
+    /**
+     * The one lot consumed by this order's components; an actual-quantity order is one lot.
+     */
+    public function componentLotName(): ?string
+    {
+        $lotNames = $this->rawMaterialMoves()
+            ->with('lines.lot')
+            ->get()
+            ->flatMap->lines
+            ->pluck('lot.name')
+            ->filter()
+            ->unique()
+            ->values();
+
+        if ($lotNames->count() > 1) {
+            throw new \Exception(__('manufacturing::system.order.multiple-component-lots', [
+                'lots' => $lotNames->implode(', '),
+            ]));
+        }
+
+        return $lotNames->first();
+    }
+
+    /**
+     * Lots belong to one product, so each output product carries its own lot under the same name.
+     */
+    public function lotNamedFor(string $name, int $productId): Lot
+    {
+        return Lot::query()->firstOrCreate([
+            'name'       => $name,
+            'product_id' => $productId,
+            'company_id' => $this->company_id,
+        ]);
+    }
+
+    /**
+     * The actual-quantity order that produced the lot this order consumes, e.g. the milling order behind a briquette order.
+     */
+    public function upstreamActualOrder(): ?self
+    {
+        $lotIds = $this->rawMaterialMoves()
+            ->with('lines')
+            ->get()
+            ->flatMap->lines
+            ->pluck('lot_id')
+            ->filter()
+            ->unique();
+
+        if ($lotIds->isEmpty()) {
+            return null;
+        }
+
+        return static::query()
+            ->whereKeyNot($this->getKey())
+            ->whereIn('producing_lot_id', $lotIds->all())
+            ->where('state', '!=', ManufacturingOrderState::CANCEL)
+            ->whereHas('billOfMaterial', fn ($query) => $query->where('uses_actual_quantity', true))
+            ->first();
+    }
+
+    /**
+     * Loss from the upstream order's raw input down to this order's output, for one lot.
+     *
+     * ponytail: one level upstream and one UoM (kg); walk further up or convert UoMs if longer chains appear.
+     *
+     * @return array{lot: ?string, input: float, loss: float, percent: float}|null
+     */
+    public function totalLoss(): ?array
+    {
+        if (! $this->billOfMaterial?->uses_actual_quantity || ! $upstream = $this->upstreamActualOrder()) {
+            return null;
+        }
+
+        $input = (float) $upstream->rawMaterialMoves()->sum('quantity');
+
+        if ($input <= 0) {
+            return null;
+        }
+
+        $loss = $input - (float) $this->quantity;
+
+        return [
+            'lot'     => $upstream->producingLot?->name,
+            'input'   => $input,
+            'loss'    => $loss,
+            'percent' => $loss / $input * 100,
+        ];
+    }
+
+    /**
+     * Warning text when the total loss is above the configured limit, otherwise null.
+     */
+    public function totalLossWarning(): ?string
+    {
+        $totalLoss = $this->totalLoss();
+
+        $limit = (float) settings(OperationSettings::class)->max_total_loss_percent;
+
+        if (! $totalLoss || round($totalLoss['percent'], 2) <= $limit) {
+            return null;
+        }
+
+        $componentQuantity = (float) $this->rawMaterialMoves()->sum('product_uom_qty');
+
+        return __('manufacturing::system.order.total-loss-warning', [
+            'lot'          => $totalLoss['lot'] ?? '—',
+            'process_loss' => static::formatLoss($componentQuantity - (float) $this->quantity, $componentQuantity),
+            'total_loss'   => static::formatLoss($totalLoss['loss'], $totalLoss['input']),
+            'limit'        => Number::format($limit, maxPrecision: 2),
+        ]);
+    }
+
+    public function logTotalLossWarning(): void
+    {
+        if ($warning = $this->totalLossWarning()) {
+            $this->addMessage(['type' => 'note', 'body' => $warning]);
+        }
+    }
+
+    public function needsWeighingApproval(): bool
+    {
+        return $this->exists
+            && $this->state !== ManufacturingOrderState::CANCEL
+            && (bool) $this->billOfMaterial?->uses_actual_quantity;
+    }
+
+    public function isWeighingApproved(): bool
+    {
+        return filled($this->milling_approved_by) && filled($this->raw_material_approved_by);
+    }
+
+    public function weighingApprover(string $slot): ?User
+    {
+        return $slot === 'milling' ? $this->millingApprover : $this->rawMaterialApprover;
+    }
+
+    /**
+     * One person signs one slot only, so the two approvals stay two people.
+     */
+    public function canApproveWeighing(string $slot, ?User $user): bool
+    {
+        $otherSlot = $slot === 'milling' ? 'raw_material' : 'milling';
+
+        return $user
+            && $this->needsWeighingApproval()
+            && blank($this->{"{$slot}_approved_by"})
+            && (int) $this->{"{$otherSlot}_approved_by"} !== $user->id
+            && $user->can($slot === 'milling' ? 'approveWeighingMilling' : 'approveWeighingRawMaterial', static::class);
+    }
+
+    public function canRevokeWeighing(string $slot, ?User $user): bool
+    {
+        return $user && (int) $this->{"{$slot}_approved_by"} === $user->id;
+    }
+
+    public function approveWeighing(string $slot, User $user): void
+    {
+        $this->forceFill(["{$slot}_approved_by" => $user->id, "{$slot}_approved_at" => now()])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-approved', [
+            'role' => __("manufacturing::system.order.weighing-slots.{$slot}"),
+        ])]);
+    }
+
+    public function revokeWeighing(string $slot): void
+    {
+        $this->forceFill(["{$slot}_approved_by" => null, "{$slot}_approved_at" => null])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-revoked', [
+            'role' => __("manufacturing::system.order.weighing-slots.{$slot}"),
+        ])]);
+    }
+
+    /**
+     * Clears both approvals because the weighed numbers changed. Adjust Output (ERP-61) calls this too.
+     */
+    public function resetWeighingApproval(): void
+    {
+        if (blank($this->milling_approved_by) && blank($this->raw_material_approved_by)) {
+            return;
+        }
+
+        $this->forceFill([
+            'milling_approved_by'      => null,
+            'milling_approved_at'      => null,
+            'raw_material_approved_by' => null,
+            'raw_material_approved_at' => null,
+        ])->save();
+
+        $this->addMessage(['type' => 'note', 'body' => __('manufacturing::system.order.weighing-reset')]);
+    }
+
+    /**
+     * The weighed numbers an approval signs: milled quantity, components consumed and by-products produced.
+     *
+     * @return array{quantity: float, components: array<int, float>, byproducts: array<int, float>}
+     */
+    public function weighingSnapshot(): array
+    {
+        return [
+            'quantity'   => (float) $this->quantity,
+            'components' => $this->rawMaterialMoves()->pluck('product_uom_qty', 'id')->map(fn ($quantity): float => (float) $quantity)->all(),
+            'byproducts' => $this->finishedMoves()->whereNotNull('byproduct_id')->pluck('product_uom_qty', 'byproduct_id')->map(fn ($quantity): float => (float) $quantity)->all(),
+        ];
+    }
+
+    public static function formatLoss(float $loss, float $base): string
+    {
+        $percent = $base > 0 ? $loss / $base * 100 : 0;
+
+        return Number::format($loss, maxPrecision: 4).' kg ('.Number::format($percent, maxPrecision: 2).'%)';
+    }
+
+    /**
+     * Store weighed by-product quantities on a draft actual-quantity order.
+     *
+     * @param  array<array-key, array{byproduct_id: int|string, to_produce: float|string}>  $rows
+     */
+    public function applyActualByproductQuantities(array $rows): void
+    {
+        if ($this->state !== ManufacturingOrderState::DRAFT || ! $this->billOfMaterial?->uses_actual_quantity) {
+            return;
+        }
+
+        $quantities = collect($rows)->pluck('to_produce', 'byproduct_id')->reject(fn ($quantity): bool => $quantity === null);
+
+        $this->finishedMoves()
+            ->whereIn('byproduct_id', $quantities->keys()->all())
+            ->get()
+            ->each(fn (Move $move) => $move->update([
+                'product_uom_qty' => (float) $quantities->get($move->byproduct_id),
+            ]));
     }
 
     public function getConsumptionIssues(): array

@@ -6,6 +6,7 @@ use Illuminate\Support\Collection;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\ProcureMethod;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Inventory\Enums\ReservationMethod;
 use Webkul\Inventory\Models\Location;
 use Webkul\Inventory\Models\Lot;
 use Webkul\Inventory\Models\Move;
@@ -67,6 +68,42 @@ class MoveReserver
         app(PutawayPlanner::class)->assignLocations(
             Move::whereIn('id', $ledger->touched)->with('lines')->get()->flatMap->lines
         );
+    }
+
+    /**
+     * Reserve the make-to-stock moves that wait on a product at a location which has just been restocked.
+     *
+     * @param  Collection<int, array{0: int, 1: int}>  $productLocationPairs
+     */
+    public function reserveWaitingOnRestock(Collection $productLocationPairs): void
+    {
+        $pairs = $productLocationPairs->unique(fn (array $pair) => $pair[0].'-'.$pair[1]);
+
+        if ($pairs->isEmpty()) {
+            return;
+        }
+
+        $waiting = Move::query()
+            ->whereIn('state', [MoveState::CONFIRMED, MoveState::PARTIALLY_ASSIGNED])
+            ->where('procure_method', ProcureMethod::MAKE_TO_STOCK)
+            ->where(function ($query) use ($pairs) {
+                foreach ($pairs as [$productId, $locationId]) {
+                    $query->orWhere(fn ($nested) => $nested
+                        ->where('product_id', $productId)
+                        ->where('source_location_id', $locationId));
+                }
+            })
+            ->where(function ($query) {
+                $query->whereDate('reservation_date', '<=', now())
+                    ->orWhereHas('operationType', fn ($type) => $type->where('reservation_method', ReservationMethod::AT_CONFIRM));
+            })
+            ->orderBy('scheduled_at')
+            ->orderBy('id')
+            ->get();
+
+        if ($waiting->isNotEmpty()) {
+            $this->reserve($waiting);
+        }
     }
 
     public function release(Collection $moves): bool

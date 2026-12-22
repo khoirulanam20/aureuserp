@@ -5,9 +5,7 @@ namespace Webkul\Inventory\Services;
 use Illuminate\Support\Collection;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\OperationType;
-use Webkul\Inventory\Enums\ProcureMethod;
 use Webkul\Inventory\Enums\ProductTracking;
-use Webkul\Inventory\Enums\ReservationMethod;
 use Webkul\Inventory\Models\Lot;
 use Webkul\Inventory\Models\Move;
 use Webkul\Inventory\Models\MoveLine;
@@ -298,30 +296,8 @@ class MoveCompleter
             return;
         }
 
-        $pairs = $restocked
-            ->map(fn (Move $move) => [$move->product_id, $move->destination_location_id])
-            ->unique(fn (array $pair) => $pair[0].'-'.$pair[1]);
-
-        $waiting = Move::query()
-            ->whereIn('state', [MoveState::CONFIRMED, MoveState::PARTIALLY_ASSIGNED])
-            ->where('procure_method', ProcureMethod::MAKE_TO_STOCK)
-            ->where(function ($query) use ($pairs) {
-                foreach ($pairs as [$productId, $locationId]) {
-                    $query->orWhere(fn ($nested) => $nested
-                        ->where('product_id', $productId)
-                        ->where('source_location_id', $locationId));
-                }
-            })
-            ->where(function ($query) {
-                $query->whereDate('reservation_date', '<=', now())
-                    ->orWhereHas('operationType', fn ($type) => $type->where('reservation_method', ReservationMethod::AT_CONFIRM));
-            })
-            ->orderBy('scheduled_at')
-            ->orderBy('id')
-            ->get();
-
-        if ($waiting->isNotEmpty()) {
-            app(MoveReserver::class)->reserve($waiting);
-        }
+        app(MoveReserver::class)->reserveWaitingOnRestock(
+            $restocked->map(fn (Move $move) => [$move->product_id, $move->destination_location_id])
+        );
     }
 }

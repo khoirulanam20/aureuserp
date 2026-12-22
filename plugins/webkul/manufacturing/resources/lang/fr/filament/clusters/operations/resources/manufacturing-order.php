@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Perte totale au-dessus de la limite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'Général',
                 'fields' => [
                     'product'                => 'Produit',
+                    'customer'               => 'Client',
+                    'destination-country'    => 'Pays de destination',
                     'quantity'               => 'Quantité',
                     'uom'                    => 'UDM',
                     'bill-of-material'       => 'Nomenclature',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'À produire',
                     'to-produce-placeholder' => 'Aperçu de l\'image',
                     'uom-placeholder'        => 'UDM',
+                    'process-loss'           => 'Perte du procédé',
+                    'total-loss'             => 'Perte totale',
+                    'output-exceeds-input'   => 'La production (:output) ne peut pas dépasser les composants consommés (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Changer la nomenclature ?',
+                    'description' => 'Les composants et ordres de travail que vous avez modifiés seront remplacés par ceux de la nouvelle nomenclature.',
+                    'submit'      => 'Continuer',
                 ],
             ],
         ],
@@ -30,13 +44,14 @@ return [
                 'add-action'   => 'Ajouter une ligne',
                 'process-note' => 'Les composants seront générés au fur et à mesure de la construction du processus de fabrication.',
                 'columns'      => [
-                    'component'          => 'Produit',
-                    'from'               => 'De',
-                    'to-consume'         => 'À consommer',
-                    'to-consume-tooltip' => 'Quantité disponible insuffisante',
-                    'quantity'           => 'Quantité',
-                    'uom'                => 'UDM',
-                    'forecast'           => 'Prévision',
+                    'component'                       => 'Produit',
+                    'from'                            => 'De',
+                    'to-consume'                      => 'À consommer',
+                    'to-consume-tooltip'              => 'Quantité disponible insuffisante',
+                    'to-consume-not-reserved-tooltip' => 'Pas entièrement réservé : :reserved sur :required :uom réservés',
+                    'quantity'                        => 'Quantité',
+                    'uom'                             => 'UDM',
+                    'forecast'                        => 'Prévision',
                 ],
             ],
             'work-orders' => [
@@ -123,6 +138,17 @@ return [
                     'title' => 'Ordre de fabrication supprimé',
                     'body'  => 'L\'ordre de fabrication a été supprimé avec succès.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'Impossible de supprimer l\'ordre de fabrication',
+                    'description'  => 'Seuls les ordres de fabrication en brouillon peuvent être supprimés. Cet ordre est à l\'état :state et possède déjà des ordres de travail et des mouvements de stock. Annulez-le plutôt.',
+                    'close'        => 'Fermer',
+                ],
+
+                'failed' => [
+                    'title' => 'Impossible de supprimer l\'ordre de fabrication',
+                    'body'  => 'Cet ordre de fabrication est encore utilisé par d\'autres enregistrements. Annulez-le plutôt.',
+                ],
             ],
         ],
 
@@ -132,6 +158,9 @@ return [
                     'title' => 'Ordres de fabrication supprimés',
                     'body'  => 'Les ordres de fabrication sélectionnés ont été supprimés avec succès.',
                 ],
+
+                'not-deletable' => '{1} :count ordre de fabrication n\'est pas en brouillon et n\'a pas été supprimé. Annulez-le plutôt.|[2,*] :count ordres de fabrication ne sont pas en brouillon et n\'ont pas été supprimés. Annulez-les plutôt.',
+                'failed'        => '{1} :count ordre de fabrication est encore utilisé par d\'autres enregistrements et n\'a pas été supprimé.|[2,*] :count ordres de fabrication sont encore utilisés par d\'autres enregistrements et n\'ont pas été supprimés.',
             ],
         ],
     ],
@@ -142,6 +171,8 @@ return [
                 'title'   => 'Général',
                 'entries' => [
                     'product'                  => 'Produit',
+                    'customer'                 => 'Client',
+                    'destination-country'      => 'Pays de destination',
                     'scheduled-date'           => 'Date planifiée',
                     'responsible'              => 'Responsable',
                     'quantity'                 => 'Quantité',

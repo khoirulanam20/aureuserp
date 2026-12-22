@@ -14,6 +14,7 @@ use Webkul\Inventory\Database\Factories\ProductQuantityFactory;
 use Webkul\Inventory\Enums\LocationType;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Inventory\Services\MoveReserver;
 use Webkul\Inventory\Settings\OperationSettings;
 use Webkul\Inventory\Support\PlannedReservation;
 use Webkul\Partner\Models\Partner;
@@ -239,6 +240,10 @@ class ProductQuantity extends Model
             'inventory_diff_quantity' => 0.0,
             'inventory_quantity_set'  => false,
         ]);
+
+        if ($isIncrease && $this->location->type === LocationType::INTERNAL) {
+            app(MoveReserver::class)->reserveWaitingOnRestock(collect([[$this->product_id, $this->location_id]]));
+        }
     }
 
     protected function recordAdjustmentMove(

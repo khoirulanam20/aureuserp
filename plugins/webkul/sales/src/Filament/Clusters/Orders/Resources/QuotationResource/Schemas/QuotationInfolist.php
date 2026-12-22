@@ -15,10 +15,14 @@ use Filament\Support\Enums\Alignment;
 use Filament\Support\Enums\FontWeight;
 use Filament\Support\Enums\TextSize;
 use Webkul\Field\Filament\Infolists\Components\ProgressStepper as InfolistProgressStepper;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
+use Webkul\Manufacturing\Models\Order as ManufacturingOrder;
+use Webkul\PluginManager\Package;
 use Webkul\Product\Settings\ProductSettings;
 use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Filament\Clusters\Products\Resources\ProductResource;
 use Webkul\Sale\Livewire\QuotationSummary;
+use Webkul\Sale\Models\Order;
 use Webkul\Sale\Settings\PriceSettings;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
 use Webkul\Support\Filament\Infolists\Components\Repeater\TableColumn as InfolistTableColumn;
@@ -56,6 +60,7 @@ class QuotationInfolist
                                     ->icon('heroicon-o-document')
                                     ->weight('bold')
                                     ->size(TextSize::Large),
+                                static::manufacturingOrdersEntry(),
                             ])->columns(2),
                         Grid::make()
                             ->schema([
@@ -435,5 +440,38 @@ class QuotationInfolist
                 ...$customInfolistEntries,
             ])
             ->columns(1);
+    }
+
+    /**
+     * Links to the manufacturing orders created for the sale order, hidden when
+     * there are none or the manufacturing plugin is not installed.
+     */
+    public static function manufacturingOrdersEntry(): TextEntry
+    {
+        return TextEntry::make('manufacturing_orders')
+            ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.section.general.entries.manufacturing-orders'))
+            ->icon('heroicon-o-wrench-screwdriver')
+            ->state(fn (?Order $record): ?string => static::manufacturingOrderLinks($record))
+            ->html()
+            ->hidden(fn (?Order $record): bool => blank(static::manufacturingOrderLinks($record)));
+    }
+
+    protected static function manufacturingOrderLinks(?Order $record): ?string
+    {
+        if (! $record?->exists || ! Package::isPluginInstalled('manufacturing')) {
+            return null;
+        }
+
+        $links = ManufacturingOrder::query()
+            ->where('sale_order_id', $record->id)
+            ->orderBy('id')
+            ->get(['id', 'name'])
+            ->map(fn (ManufacturingOrder $order): string => sprintf(
+                '<a href="%s" style="color: var(--primary-600); text-decoration: underline;">%s</a>',
+                e(ManufacturingOrderResource::getUrl('view', ['record' => $order->id])),
+                e($order->name),
+            ));
+
+        return $links->isEmpty() ? null : $links->implode(', ');
     }
 }

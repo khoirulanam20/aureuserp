@@ -7,11 +7,17 @@ return [
     ],
 
     'form' => [
+        'total-loss-warning' => [
+            'heading' => 'Perda total acima do limite',
+        ],
+
         'sections' => [
             'general' => [
                 'title'  => 'Geral',
                 'fields' => [
                     'product'                => 'Produto',
+                    'customer'               => 'Cliente',
+                    'destination-country'    => 'País de destino',
                     'quantity'               => 'Quantidade',
                     'uom'                    => 'Unidade de medida',
                     'bill-of-material'       => 'Lista de materiais',
@@ -21,6 +27,14 @@ return [
                     'to-produce'             => 'A produzir',
                     'to-produce-placeholder' => 'Pré-visualização da imagem',
                     'uom-placeholder'        => 'Unidade de medida',
+                    'process-loss'           => 'Perda do processo',
+                    'total-loss'             => 'Perda total',
+                    'output-exceeds-input'   => 'A produção (:output) não pode exceder os componentes consumidos (:input).',
+                ],
+                'bill-of-material-change' => [
+                    'heading'     => 'Alterar a lista de materiais?',
+                    'description' => 'Os componentes e ordens de trabalho que você editou serão preenchidos novamente a partir da nova lista de materiais.',
+                    'submit'      => 'Continuar',
                 ],
             ],
         ],
@@ -30,13 +44,14 @@ return [
                 'add-action'   => 'Adicionar uma linha',
                 'process-note' => 'Os componentes serão gerados conforme o processo de produção for construído.',
                 'columns'      => [
-                    'component'          => 'Produto',
-                    'from'               => 'De',
-                    'to-consume'         => 'A consumir',
-                    'to-consume-tooltip' => 'Quantidade disponível insuficiente',
-                    'quantity'           => 'Quantidade',
-                    'uom'                => 'Unidade de medida',
-                    'forecast'           => 'Previsão',
+                    'component'                       => 'Produto',
+                    'from'                            => 'De',
+                    'to-consume'                      => 'A consumir',
+                    'to-consume-tooltip'              => 'Quantidade disponível insuficiente',
+                    'to-consume-not-reserved-tooltip' => 'Não totalmente reservado: :reserved de :required :uom reservados',
+                    'quantity'                        => 'Quantidade',
+                    'uom'                             => 'Unidade de medida',
+                    'forecast'                        => 'Previsão',
                 ],
             ],
             'work-orders' => [
@@ -123,6 +138,17 @@ return [
                     'title' => 'Ordem de produção excluída',
                     'body'  => 'A ordem de produção foi excluída com sucesso.',
                 ],
+
+                'not-deletable' => [
+                    'heading'      => 'Não é possível excluir a ordem de produção',
+                    'description'  => 'Somente ordens de produção em rascunho podem ser excluídas. Esta ordem está no estado :state e já possui ordens de trabalho e movimentações de estoque. Cancele-a em vez disso.',
+                    'close'        => 'Fechar',
+                ],
+
+                'failed' => [
+                    'title' => 'Não é possível excluir a ordem de produção',
+                    'body'  => 'Esta ordem de produção ainda é usada por outros registros. Cancele-a em vez disso.',
+                ],
             ],
         ],
 
@@ -132,6 +158,9 @@ return [
                     'title' => 'Ordens de produção excluídas',
                     'body'  => 'As ordens de produção selecionadas foram excluídas com sucesso.',
                 ],
+
+                'not-deletable' => '{1} :count ordem de produção não é um rascunho e não foi excluída. Cancele-a em vez disso.|[2,*] :count ordens de produção não são rascunhos e não foram excluídas. Cancele-as em vez disso.',
+                'failed'        => '{1} :count ordem de produção ainda é usada por outros registros e não foi excluída.|[2,*] :count ordens de produção ainda são usadas por outros registros e não foram excluídas.',
             ],
         ],
     ],
@@ -141,14 +170,16 @@ return [
             'general' => [
                 'title'   => 'Geral',
                 'entries' => [
-                    'product'                => 'Produto',
-                    'scheduled-date'         => 'Data agendada',
-                    'responsible'            => 'Responsável',
-                    'quantity'               => 'Quantidade',
-                    'uom'                    => 'Unidade de medida',
-                    'bill-of-material'       => 'Lista de materiais',
-                    'operation-type'         => 'Tipo de operação',
-                    'consumption-efficiency' => 'Eficiência de consumo',
+                    'product'                  => 'Produto',
+                    'customer'                 => 'Cliente',
+                    'destination-country'      => 'País de destino',
+                    'scheduled-date'           => 'Data agendada',
+                    'responsible'              => 'Responsável',
+                    'quantity'                 => 'Quantidade',
+                    'uom'                      => 'Unidade de medida',
+                    'bill-of-material'         => 'Lista de materiais',
+                    'operation-type'           => 'Tipo de operação',
+                    'consumption-efficiency'   => 'Eficiência de consumo',
                 ],
             ],
         ],

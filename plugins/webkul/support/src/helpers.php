@@ -482,6 +482,10 @@ if (! function_exists('compact_money')) {
     {
         $currency ??= default_currency_code();
 
+        if (version_compare(INTL_ICU_VERSION, '62', '<')) {
+            return money($amount, $currency);
+        }
+
         $locale = config('app.locale');
 
         if (SupportServiceProvider::isRtl()) {

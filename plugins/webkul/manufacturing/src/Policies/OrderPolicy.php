@@ -40,6 +40,21 @@ class OrderPolicy
         return $this->check($user, 'delete_any');
     }
 
+    public function fillWeighing(User $user): bool
+    {
+        return $this->check($user, 'fill_weighing');
+    }
+
+    public function approveWeighingMilling(User $user): bool
+    {
+        return $this->check($user, 'approve_weighing_milling');
+    }
+
+    public function approveWeighingRawMaterial(User $user): bool
+    {
+        return $this->check($user, 'approve_weighing_raw_material');
+    }
+
     protected function check(User $user, string $ability): bool
     {
         return $user->can("{$ability}_manufacturing_order")

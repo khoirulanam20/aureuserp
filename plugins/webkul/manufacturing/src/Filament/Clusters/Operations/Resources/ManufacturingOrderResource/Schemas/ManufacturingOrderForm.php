@@ -3,12 +3,14 @@
 namespace Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Schemas;
 
 use Carbon\Carbon;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Group;
@@ -19,10 +21,13 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\Size;
+use Filament\Support\Icons\Heroicon;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
+use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Number;
 use Illuminate\View\ComponentAttributeBag;
 use Webkul\Field\Filament\Forms\Components\ProgressStepper as FormProgressStepper;
 use Webkul\Inventory\Enums\MoveState;
@@ -40,7 +45,9 @@ use Webkul\Manufacturing\Models\Operation;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Models\Product;
 use Webkul\Manufacturing\Models\WorkOrder;
+use Webkul\PluginManager\Package;
 use Webkul\Product\Enums\ProductType;
+use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn as RepeaterTableColumn;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
@@ -54,6 +61,13 @@ class ManufacturingOrderForm
     {
         return $schema
             ->components([
+                Callout::make('total_loss_warning')
+                    ->heading(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.total-loss-warning.heading'))
+                    ->description(fn (?Order $record): ?string => $record?->totalLossWarning())
+                    ->icon(Heroicon::OutlinedExclamationTriangle)
+                    ->color('warning')
+                    ->visible(fn (?Order $record): bool => filled($record?->totalLossWarning())),
+
                 FormProgressStepper::make('state')
                     ->hiddenLabel()
                     ->inline()
@@ -159,7 +173,7 @@ class ManufacturingOrderForm
 
                                         $set('company_id', $product->company_id ?? current_company_id());
 
-                                        $billOfMaterialId = static::getDefaultBillOfMaterialId($product);
+                                        $billOfMaterialId = BillOfMaterial::defaultIdFor($product);
 
                                         if (! $billOfMaterialId) {
                                             $set('bill_of_material_id', null);
@@ -182,7 +196,36 @@ class ManufacturingOrderForm
                                         );
                                     })
                                     ->required(),
+                                TextEntry::make('sale_order_customer')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.customer'))
+                                    ->state(fn (?Order $record): ?string => $record?->saleOrder?->partner?->name)
+                                    ->url(fn (?Order $record): ?string => $record?->sale_order_id
+                                        ? QuotationResource::getUrl('view', ['record' => $record->sale_order_id])
+                                        : null)
+                                    ->color(fn (?Order $record): ?string => $record?->sale_order_id ? 'primary' : null)
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
+                                TextEntry::make('sale_order_destination_country')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.destination-country'))
+                                    ->state(fn (?Order $record): ?string => $record?->saleOrder?->partner?->country?->name)
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 static::getQuantityUomField(),
+                                TextEntry::make('process_loss')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.process-loss'))
+                                    ->state(fn (Get $get): string => Order::formatLoss(
+                                        static::sumComponentQuantity($get) - (float) ($get('quantity') ?: 0),
+                                        static::sumComponentQuantity($get),
+                                    ))
+                                    ->visible(fn (Get $get): bool => static::usesActualQuantity($get)),
+                                TextEntry::make('total_loss')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.total-loss'))
+                                    ->state(function (?Order $record): ?string {
+                                        $totalLoss = $record?->totalLoss();
+
+                                        return $totalLoss ? Order::formatLoss($totalLoss['loss'], $totalLoss['input']) : null;
+                                    })
+                                    ->visible(fn (?Order $record): bool => filled($record?->totalLoss())),
                                 Select::make('bill_of_material_id')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.bill-of-material'))
                                     ->relationship(
@@ -212,13 +255,46 @@ class ManufacturingOrderForm
                                     ->wrapOptionLabels(false)
                                     ->live()
                                     ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
-                                    ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
-                                        $product = Product::query()->withTrashed()->find($get('product_id'));
+                                    ->registerActions([
+                                        Action::make('confirmBillOfMaterialChange')
+                                            ->requiresConfirmation()
+                                            ->color('warning')
+                                            ->modalIcon('heroicon-o-exclamation-triangle')
+                                            ->modalIconColor('warning')
+                                            ->modalHeading(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.heading'))
+                                            ->modalDescription(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.description'))
+                                            ->modalSubmitActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.bill-of-material-change.submit'))
+                                            ->action(function (array $arguments, Set $set, Get $get): void {
+                                                $set('bill_of_material_id', $arguments['bill_of_material_id'] ?? null);
+
+                                                static::applyBillOfMaterialDefaults(
+                                                    $set,
+                                                    BillOfMaterial::query()->withTrashed()->find($arguments['bill_of_material_id'] ?? null),
+                                                    Product::query()->withTrashed()->find($get('product_id')),
+                                                    (float) ($get('quantity') ?: 1),
+                                                    $get('uom_id'),
+                                                );
+                                            }),
+                                    ])
+                                    ->afterStateUpdated(function (Select $component, Set $set, Get $get, ?string $state, mixed $old): void {
+                                        $hasFilledLines = filled($get('rawMaterialMoves')) || filled($get('workOrders'));
+
+                                        if (filled($old) && (string) $old !== (string) $state && $hasFilledLines) {
+                                            $set('bill_of_material_id', $old);
+
+                                            $component->getLivewire()->mountAction(
+                                                'confirmBillOfMaterialChange',
+                                                ['bill_of_material_id' => $state],
+                                                ['schemaComponent' => $component->getKey()],
+                                            );
+
+                                            return;
+                                        }
 
                                         static::applyBillOfMaterialDefaults(
                                             $set,
                                             BillOfMaterial::query()->withTrashed()->find($state),
-                                            $product,
+                                            Product::query()->withTrashed()->find($get('product_id')),
                                             (float) ($get('quantity') ?: 1),
                                             $get('uom_id'),
                                         );
@@ -265,10 +341,12 @@ class ManufacturingOrderForm
                         Tab::make(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.title'))
                             ->hidden(! ManufacturingOrderResource::getOperationSettings()->enable_byproducts)
                             ->schema([
+                                static::getActualByproductsRepeater(),
                                 RepeatableEntry::make('by_products_preview')
                                     ->hiddenLabel()
                                     ->contained(false)
-                                    ->visible(fn (Get $get, ?Order $record): bool => static::getByproductsPreviewRows($get, $record) !== [])
+                                    ->visible(fn (Get $get, ?Order $record): bool => ! static::isEditingActualQuantities($get, $record)
+                                        && static::getByproductsPreviewRows($get, $record) !== [])
                                     ->state(fn (Get $get, ?Order $record): array => static::getByproductsPreviewRows($get, $record))
                                     ->table([
                                         InfolistTableColumn::make('product')
@@ -295,7 +373,8 @@ class ManufacturingOrderForm
                                     ]),
                                 TextEntry::make('by_products_process_note')
                                     ->hiddenLabel()
-                                    ->visible(fn (Get $get, ?Order $record): bool => static::getByproductsPreviewRows($get, $record) === [])
+                                    ->visible(fn (Get $get, ?Order $record): bool => ! static::isEditingActualQuantities($get, $record)
+                                        && static::getByproductsPreviewRows($get, $record) === [])
                                     ->state(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.process-note')),
                             ]),
                         Tab::make(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.miscellaneous.title'))
@@ -403,18 +482,6 @@ class ManufacturingOrderForm
             ->columns(1);
     }
 
-    private static function getDefaultBillOfMaterialId(Product $product): ?int
-    {
-        $productIds = array_filter([$product->id, $product->parent_id]);
-
-        return BillOfMaterial::query()
-            ->withTrashed()
-            ->whereIn('product_id', $productIds)
-            ->where(fn ($query) => $query->whereNull('company_id')->orWhere('company_id', current_company_id()))
-            ->orderByDesc('product_id')
-            ->value('id');
-    }
-
     private static function applyBillOfMaterialDefaults(
         Set $set,
         ?BillOfMaterial $billOfMaterial,
@@ -454,6 +521,10 @@ class ManufacturingOrderForm
         $effectiveQuantity = static::convertOrderQuantityToBillOfMaterialUom($billOfMaterial, $quantity, $uomId);
 
         $set('rawMaterialMoves', static::getComponentRepeaterState($billOfMaterial, $effectiveQuantity));
+
+        $set('actual_byproducts', $billOfMaterial->uses_actual_quantity
+            ? static::getActualByproductsState($billOfMaterial, $effectiveQuantity)
+            : []);
 
         $set('workOrders', static::getWorkOrderRepeaterState(
             $billOfMaterial,
@@ -500,6 +571,10 @@ class ManufacturingOrderForm
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
                     $product = Product::query()->withTrashed()->find($get('product_id'));
 
+                    if ($billOfMaterial?->uses_actual_quantity) {
+                        return;
+                    }
+
                     static::applyBillOfMaterialDefaults(
                         $set,
                         $billOfMaterial,
@@ -508,7 +583,10 @@ class ManufacturingOrderForm
                         $get('uom_id'),
                     );
                 })
-                ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
+                ->rules([
+                    fn (Get $get): Closure => static::actualOutputWithinInputRule($get),
+                ])
+                ->disabled(fn (?Order $record) => ($record && $record->state !== ManufacturingOrderState::DRAFT) || static::isWeighingLocked($record))
                 ->prefix(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT ? '/' : null)
                 ->required()
                 ->columnSpan(fn (?Order $record): int => $record && $record->state !== ManufacturingOrderState::DRAFT ? 2 : 3),
@@ -523,7 +601,7 @@ class ManufacturingOrderForm
                 ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
 
-                    if (! $billOfMaterial) {
+                    if (! $billOfMaterial || $billOfMaterial->uses_actual_quantity) {
                         return;
                     }
 
@@ -607,8 +685,8 @@ class ManufacturingOrderForm
             ->hiddenLabel()
             ->defaultItems(0)
             ->addActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.add-action'))
-            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]))
-            ->deletable(true)
+            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]) && ! static::isWeighingLocked($record))
+            ->deletable(fn (?Order $record): bool => ! static::isWeighingLocked($record))
             ->reorderable(false)
             ->compact()
             ->table(fn ($record) => [
@@ -713,6 +791,10 @@ class ManufacturingOrderForm
                     ->live(onBlur: true)
                     ->required()
                     ->suffix(function (Get $get, $record): mixed {
+                        if ($record instanceof Move && $record->isAwaitingReservation()) {
+                            return static::shortageIcon(static::notReservedTooltip($record));
+                        }
+
                         if (
                             $get('../../state') !== ManufacturingOrderState::DRAFT->value
                             || ! $get('product_id')
@@ -722,19 +804,9 @@ class ManufacturingOrderForm
                             return null;
                         }
 
-                        return \Filament\Support\generate_icon_html(
-                            'heroicon-o-exclamation-triangle',
-                            null,
-                            (new ComponentAttributeBag)
-                                ->color(IconComponent::class, 'warning')
-                                ->class(['fi-text-color-600'])
-                                ->merge([
-                                    'style'         => 'color: var(--text)',
-                                    'x-tooltip.raw' => __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-tooltip'),
-                                ], escape: false),
-                        );
+                        return static::shortageIcon(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-tooltip'));
                     })
-                    ->disabled(fn ($record): bool => $record instanceof Move && $record->id && $record->state !== MoveState::DRAFT),
+                    ->disabled(fn ($record): bool => $record instanceof Move && $record->id && ($record->state !== MoveState::DRAFT || static::isWeighingLocked($record->rawMaterialOrder))),
                 TextInput::make('quantity')
                     ->hiddenLabel()
                     ->numeric()
@@ -802,6 +874,8 @@ class ManufacturingOrderForm
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.work-center')),
                 RepeaterTableColumn::make('rendered_display_product')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.product')),
+                RepeaterTableColumn::make('rendered_display_lot_serial')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.lot-serial')),
                 RepeaterTableColumn::make('rendered_display_quantity_remaining')
                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.quantity-remaining'))
                     ->visible(fn () => $record && ! in_array($record->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])),
@@ -878,6 +952,22 @@ class ManufacturingOrderForm
                         }
 
                         return (string) ($get('display_product') ?: '—');
+                    }),
+                TextEntry::make('rendered_display_lot_serial')
+                    ->hiddenLabel()
+                    ->state(function (Get $get): string {
+                        $workOrderId = $get('id');
+
+                        if (! $workOrderId) {
+                            return '—';
+                        }
+
+                        return WorkOrder::query()
+                            ->with('manufacturingOrder.producingLot')
+                            ->find($workOrderId)
+                            ?->manufacturingOrder
+                            ?->producingLot
+                            ?->name ?? '—';
                     }),
                 TextEntry::make('rendered_display_quantity_remaining')
                     ->hiddenLabel()
@@ -1031,6 +1121,33 @@ class ManufacturingOrderForm
             ]);
     }
 
+    /**
+     * Tooltip telling how much of a component move is reserved against what it needs.
+     */
+    public static function notReservedTooltip(Move $move): string
+    {
+        return __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume-not-reserved-tooltip', [
+            'reserved' => Number::format((float) $move->quantity, maxPrecision: 4),
+            'required' => Number::format((float) $move->product_uom_qty, maxPrecision: 4),
+            'uom'      => $move->uom?->name,
+        ]);
+    }
+
+    private static function shortageIcon(string $tooltip): ?Htmlable
+    {
+        return \Filament\Support\generate_icon_html(
+            'heroicon-o-exclamation-triangle',
+            null,
+            (new ComponentAttributeBag)
+                ->color(IconComponent::class, 'warning')
+                ->class(['fi-text-color-600'])
+                ->merge([
+                    'style'         => 'color: var(--text)',
+                    'x-tooltip.raw' => $tooltip,
+                ], escape: false),
+        );
+    }
+
     private static function syncWorkOrderDisplayState(Set $set, WorkOrder $workOrder): void
     {
         $set('state', $workOrder->state?->value);
@@ -1112,6 +1229,133 @@ class ManufacturingOrderForm
             ->all();
     }
 
+    private static function getActualByproductsRepeater(): Repeater
+    {
+        return Repeater::make('actual_byproducts')
+            ->hiddenLabel()
+            ->defaultItems(0)
+            ->addable(false)
+            ->deletable(false)
+            ->reorderable(false)
+            ->compact()
+            ->visible(fn (Get $get, ?Order $record): bool => static::isEditingActualQuantities($get, $record))
+            ->afterStateHydrated(function (Repeater $component, Get $get, ?Order $record): void {
+                if (filled($component->getState())) {
+                    return;
+                }
+
+                $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
+
+                if ($billOfMaterial) {
+                    $component->state(static::getActualByproductsState($billOfMaterial, (float) ($get('quantity') ?: 0), $record));
+                }
+            })
+            ->table([
+                RepeaterTableColumn::make('product')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.product')),
+                RepeaterTableColumn::make('to_produce')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.to-produce')),
+                RepeaterTableColumn::make('uom')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.uom')),
+            ])
+            ->schema([
+                Hidden::make('byproduct_id'),
+                TextEntry::make('product')
+                    ->hiddenLabel(),
+                TextInput::make('to_produce')
+                    ->hiddenLabel()
+                    ->numeric()
+                    ->minValue(0)
+                    ->step('0.0001')
+                    ->live(onBlur: true)
+                    ->disabled(fn ($livewire): bool => static::isWeighingLocked($livewire->record ?? null))
+                    ->required(),
+                TextEntry::make('uom')
+                    ->hiddenLabel()
+                    ->placeholder('—'),
+            ]);
+    }
+
+    /**
+     * By-product rows the user can weigh in: the order's own by-product moves when they exist,
+     * otherwise the bill of material ratio as a starting value.
+     *
+     * @return array<string, array{byproduct_id: int, product: ?string, to_produce: float, uom: ?string}>
+     */
+    private static function getActualByproductsState(BillOfMaterial $billOfMaterial, float $quantity, ?Order $record = null): array
+    {
+        $existingMoves = $record?->finishedMoves->whereNotNull('byproduct_id')->keyBy('byproduct_id') ?? collect();
+
+        $quantityMultiplier = $billOfMaterial->getQuantityMultiplier($quantity);
+
+        return $billOfMaterial->byproducts()
+            ->with(['product', 'uom'])
+            ->get()
+            ->mapWithKeys(fn ($byproduct): array => ["byproduct-{$byproduct->id}" => [
+                'byproduct_id' => $byproduct->id,
+                'product'      => $byproduct->product?->name,
+                'to_produce'   => round((float) ($existingMoves->get($byproduct->id)?->product_uom_qty ?? $byproduct->quantity * $quantityMultiplier), 4),
+                'uom'          => $byproduct->uom?->name,
+            ]])
+            ->all();
+    }
+
+    private static function usesActualQuantity(Get $get): bool
+    {
+        $billOfMaterialId = $get('bill_of_material_id');
+
+        return filled($billOfMaterialId)
+            && (bool) BillOfMaterial::query()->withTrashed()->whereKey($billOfMaterialId)->value('uses_actual_quantity');
+    }
+
+    /**
+     * Weighed numbers of a draft milling order are read-only without the fill permission or once both supervisors approved.
+     */
+    public static function isWeighingLocked(?Order $record): bool
+    {
+        return $record?->state === ManufacturingOrderState::DRAFT
+            && $record->needsWeighingApproval()
+            && ($record->isWeighingApproved() || ! Auth::user()?->can('fillWeighing', Order::class));
+    }
+
+    private static function isEditingActualQuantities(Get $get, ?Order $record): bool
+    {
+        return (! $record || $record->state === ManufacturingOrderState::DRAFT)
+            && static::usesActualQuantity($get);
+    }
+
+    private static function sumComponentQuantity(Get $get): float
+    {
+        return (float) collect($get('rawMaterialMoves') ?? [])
+            ->sum(fn (array $move): float => (float) ($move['product_uom_qty'] ?? 0));
+    }
+
+    /**
+     * Weighed output (main product plus by-products) may not exceed the weighed components.
+     *
+     * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs; convert per line if mixed UoMs appear.
+     */
+    private static function actualOutputWithinInputRule(Get $get): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+            if (! static::usesActualQuantity($get)) {
+                return;
+            }
+
+            $input = static::sumComponentQuantity($get);
+
+            $output = (float) $value + (float) collect($get('actual_byproducts') ?? [])
+                ->sum(fn (array $row): float => (float) ($row['to_produce'] ?? 0));
+
+            if (round($output - $input, 4) > 0) {
+                $fail(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
+                    'output' => Number::format($output, maxPrecision: 4),
+                    'input'  => Number::format($input, maxPrecision: 4),
+                ]));
+            }
+        };
+    }
+
     private static function getComponentRepeaterState(BillOfMaterial $billOfMaterial, float $quantity): array
     {
         $quantityMultiplier = $billOfMaterial->getQuantityMultiplier($quantity);
@@ -1179,7 +1423,7 @@ class ManufacturingOrderForm
         array $rawMaterialMoves,
         array $workOrders,
     ): void {
-        if (! $billOfMaterial) {
+        if (! $billOfMaterial || $billOfMaterial->uses_actual_quantity) {
             return;
         }
 

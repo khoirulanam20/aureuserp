@@ -9,12 +9,15 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Tabs;
 use Filament\Schemas\Components\Tabs\Tab;
 use Filament\Schemas\Schema;
+use Filament\Support\Enums\IconPosition;
 use Filament\Support\Enums\TextSize;
 use Webkul\Field\Filament\Infolists\Components\ProgressStepper as InfolistProgressStepper;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Manufacturing\Models\Move;
 use Webkul\Manufacturing\Models\Order;
+use Webkul\PluginManager\Package;
+use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
 use Webkul\Support\Filament\Infolists\Components\Repeater\TableColumn as InfolistTableColumn;
 
@@ -53,6 +56,18 @@ class ManufacturingOrderInfolist
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.product'))
                                     ->size(TextSize::Large)
                                     ->placeholder('—'),
+                                TextEntry::make('saleOrder.partner.name')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.customer'))
+                                    ->url(fn (Order $record): ?string => $record->sale_order_id
+                                        ? QuotationResource::getUrl('view', ['record' => $record->sale_order_id])
+                                        : null)
+                                    ->color('primary')
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
+                                TextEntry::make('saleOrder.partner.country.name')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.destination-country'))
+                                    ->placeholder('—')
+                                    ->visible(fn (): bool => Package::isPluginInstalled('sales')),
                                 TextEntry::make('quantity')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.quantity'))
                                     ->state(function (Order $record): string {
@@ -120,7 +135,13 @@ class ManufacturingOrderInfolist
                                             ->placeholder('—'),
                                         TextEntry::make('product_uom_qty')
                                             ->hiddenLabel()
-                                            ->numeric(decimalPlaces: 4),
+                                            ->numeric(decimalPlaces: 4)
+                                            ->color(fn (Move $record): ?string => $record->isAwaitingReservation() ? 'warning' : null)
+                                            ->icon(fn (Move $record): ?string => $record->isAwaitingReservation() ? 'heroicon-o-exclamation-triangle' : null)
+                                            ->iconPosition(IconPosition::After)
+                                            ->tooltip(fn (Move $record): ?string => $record->isAwaitingReservation()
+                                                ? ManufacturingOrderForm::notReservedTooltip($record)
+                                                : null),
                                         TextEntry::make('quantity')
                                             ->hiddenLabel()
                                             ->numeric(decimalPlaces: 4)
@@ -142,6 +163,8 @@ class ManufacturingOrderInfolist
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.work-center')),
                                         InfolistTableColumn::make('product.name')
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.product')),
+                                        InfolistTableColumn::make('manufacturingOrder.producingLot.name')
+                                            ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.lot-serial')),
                                         InfolistTableColumn::make('quantity_remaining')
                                             ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.columns.quantity-remaining')),
                                         InfolistTableColumn::make('started_at')
@@ -165,6 +188,9 @@ class ManufacturingOrderInfolist
                                             ->hiddenLabel()
                                             ->placeholder('—'),
                                         TextEntry::make('product.name')
+                                            ->hiddenLabel()
+                                            ->placeholder('—'),
+                                        TextEntry::make('manufacturingOrder.producingLot.name')
                                             ->hiddenLabel()
                                             ->placeholder('—'),
                                         TextEntry::make('quantity_remaining')

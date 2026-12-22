@@ -5,6 +5,7 @@ namespace Webkul\Manufacturing\Filament\Clusters\Operations\Resources\Manufactur
 use Filament\Notifications\Notification;
 use Filament\Pages\Enums\SubNavigationPosition;
 use Filament\Resources\Pages\CreateRecord;
+use Illuminate\Support\Arr;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 
@@ -35,11 +36,23 @@ class CreateManufacturingOrder extends CreateRecord
         return __('manufacturing::filament/clusters/operations/resources/manufacturing-order/pages/create-manufacturing-order.title');
     }
 
+    /**
+     * @var array<array-key, array{byproduct_id: int|string, to_produce: float|string}>
+     */
+    protected array $actualByproducts = [];
+
     protected function mutateFormDataBeforeCreate(array $data): array
     {
         $data['destination_location_id'] = $data['final_location_id'] ?? $data['destination_location_id'] ?? null;
 
+        $this->actualByproducts = Arr::pull($data, 'actual_byproducts') ?? [];
+
         return $data;
+    }
+
+    protected function afterCreate(): void
+    {
+        $this->getRecord()->refresh()->applyActualByproductQuantities($this->actualByproducts);
     }
 
     protected function getRedirectUrl(): string
