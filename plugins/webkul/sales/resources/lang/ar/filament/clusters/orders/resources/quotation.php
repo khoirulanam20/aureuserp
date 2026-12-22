@@ -24,6 +24,7 @@ return [
                     'order-date'     => 'تاريخ الطلب',
                     'payment-term'   => 'شروط الدفع',
                     'price-list'     => 'قائمة الأسعار',
+                    'currency-rate'  => 'سعر الصرف',
                 ],
             ],
         ],
@@ -50,6 +51,7 @@ return [
                             'packaging-qty'              => 'كمية التغليف',
                             'packaging'                  => 'التغليف',
                             'unit-price'                 => 'سعر الوحدة',
+                            'price-per-ton'              => 'سعر الطن',
                             'cost'                       => 'التكلفة',
                             'margin'                     => 'الهامش',
                             'taxes'                      => 'الضرائب',
@@ -70,6 +72,7 @@ return [
                             'packaging-qty'       => 'كمية التغليف',
                             'packaging'           => 'التغليف',
                             'unit-price'          => 'سعر الوحدة',
+                            'price-per-ton'       => 'سعر الطن',
                             'cost'                => 'التكلفة',
                             'margin'              => 'الهامش',
                             'taxes'               => 'الضرائب',
@@ -82,6 +85,11 @@ return [
                             'quantity-below-delivered' => [
                                 'title' => 'لا يمكن تقليل الكمية',
                                 'body'  => 'لا يمكنك تقليل الكمية إلى أقل من الكمية المسلّمة (:qty).',
+                            ],
+
+                            'missing-currency-rate' => [
+                                'title' => 'لم يتم العثور على سعر صرف',
+                                'body'  => 'لا يوجد سعر صرف ربع سنوي لـ :currency في تاريخ الطلب أو قبله، لذلك يُستخدم سعر 1. أضفه أولاً في العملات.',
                             ],
                         ],
 
@@ -317,6 +325,7 @@ return [
                     'expiration'           => 'تاريخ الانتهاء',
                     'quotation-date'       => 'تاريخ عرض السعر',
                     'payment-term'         => 'شروط الدفع',
+                    'currency-rate'        => 'سعر الصرف',
                     'manufacturing-orders' => 'أوامر التصنيع',
                 ],
             ],
@@ -342,6 +351,7 @@ return [
                             'packaging-qty'       => 'كمية التغليف',
                             'packaging'           => 'التغليف',
                             'unit-price'          => 'سعر الوحدة',
+                            'price-per-ton'       => 'سعر الطن',
                             'cost'                => 'التكلفة',
                             'margin'              => 'الهامش',
                             'taxes'               => 'الضرائب',

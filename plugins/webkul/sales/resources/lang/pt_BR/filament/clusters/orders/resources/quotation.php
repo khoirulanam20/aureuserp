@@ -24,6 +24,7 @@ return [
                     'order-date'     => 'Data do pedido',
                     'payment-term'   => 'Condição de pagamento',
                     'price-list'     => 'Lista de preços',
+                    'currency-rate'  => 'Taxa de câmbio',
                 ],
             ],
         ],
@@ -50,6 +51,7 @@ return [
                             'packaging-qty'              => 'Quantidade por embalagem',
                             'packaging'                  => 'Embalagem',
                             'unit-price'                 => 'Preço unitário',
+                            'price-per-ton'              => 'Preço por tonelada',
                             'cost'                       => 'Custo',
                             'margin'                     => 'Margem',
                             'taxes'                      => 'Impostos',
@@ -70,6 +72,7 @@ return [
                             'packaging-qty'       => 'Quantidade por embalagem',
                             'packaging'           => 'Embalagem',
                             'unit-price'          => 'Preço unitário',
+                            'price-per-ton'       => 'Preço por tonelada',
                             'cost'                => 'Custo',
                             'margin'              => 'Margem',
                             'taxes'               => 'Impostos',
@@ -82,6 +85,11 @@ return [
                             'quantity-below-delivered' => [
                                 'title' => 'Não é possível reduzir a quantidade',
                                 'body'  => 'Você não pode reduzir a quantidade abaixo da quantidade entregue (:qty).',
+                            ],
+
+                            'missing-currency-rate' => [
+                                'title' => 'Nenhuma taxa de câmbio encontrada',
+                                'body'  => 'Não há taxa trimestral para :currency na data do pedido ou antes, então a taxa 1 é usada. Adicione-a primeiro em Moedas.',
                             ],
                         ],
 
@@ -317,6 +325,7 @@ return [
                     'expiration'           => 'Expiração',
                     'quotation-date'       => 'Data do orçamento',
                     'payment-term'         => 'Condição de pagamento',
+                    'currency-rate'        => 'Taxa de câmbio',
                     'manufacturing-orders' => 'Ordens de produção',
                 ],
             ],
@@ -342,6 +351,7 @@ return [
                             'packaging-qty'       => 'Quantidade por embalagem',
                             'packaging'           => 'Embalagem',
                             'unit-price'          => 'Preço unitário',
+                            'price-per-ton'       => 'Preço por tonelada',
                             'cost'                => 'Custo',
                             'margin'              => 'Margem',
                             'taxes'               => 'Impostos',

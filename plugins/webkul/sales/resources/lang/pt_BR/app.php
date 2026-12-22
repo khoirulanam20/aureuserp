@@ -16,6 +16,7 @@ return [
         'quantity'              => 'Quantidade',
         'unit'                  => 'Unidade',
         'unit-price'            => 'Preço unitário',
+        'price-per-ton'         => 'Preço por tonelada',
         'amount'                => 'Valor',
         'options'               => 'Opções',
         'subtotal'              => 'Subtotal',

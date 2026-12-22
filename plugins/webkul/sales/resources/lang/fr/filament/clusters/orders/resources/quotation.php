@@ -24,6 +24,7 @@ return [
                     'order-date'     => 'Date de commande',
                     'payment-term'   => 'Condition de paiement',
                     'price-list'     => 'Liste de prix',
+                    'currency-rate'  => 'Taux de change',
                 ],
             ],
         ],
@@ -50,6 +51,7 @@ return [
                             'packaging-qty'               => 'Quantité de conditionnement',
                             'packaging'                   => 'Conditionnement',
                             'unit-price'                  => 'Prix unitaire',
+                            'price-per-ton'               => 'Prix par tonne',
                             'cost'                        => 'Coût',
                             'margin'                      => 'Marge',
                             'taxes'                       => 'Taxes',
@@ -70,6 +72,7 @@ return [
                             'packaging-qty'       => 'Quantité de conditionnement',
                             'packaging'           => 'Conditionnement',
                             'unit-price'          => 'Prix unitaire',
+                            'price-per-ton'       => 'Prix par tonne',
                             'cost'                => 'Coût',
                             'margin'              => 'Marge',
                             'taxes'               => 'Taxes',
@@ -82,6 +85,11 @@ return [
                             'quantity-below-delivered' => [
                                 'title' => 'Impossible de réduire la quantité',
                                 'body'  => 'Vous ne pouvez pas réduire la quantité en dessous de la quantité livrée (:qty).',
+                            ],
+
+                            'missing-currency-rate' => [
+                                'title' => 'Aucun taux de change trouvé',
+                                'body'  => 'Aucun taux trimestriel n\'est défini pour :currency à la date de la commande ou avant, un taux de 1 est donc utilisé. Ajoutez-le d\'abord dans Devises.',
                             ],
                         ],
 
@@ -317,6 +325,7 @@ return [
                     'expiration'           => 'Expiration',
                     'quotation-date'       => 'Date du devis',
                     'payment-term'         => 'Condition de paiement',
+                    'currency-rate'        => 'Taux de change',
                     'manufacturing-orders' => 'Ordres de fabrication',
                 ],
             ],
@@ -342,6 +351,7 @@ return [
                             'packaging-qty'       => 'Quantité de conditionnement',
                             'packaging'           => 'Conditionnement',
                             'unit-price'          => 'Prix unitaire',
+                            'price-per-ton'       => 'Prix par tonne',
                             'cost'                => 'Coût',
                             'margin'              => 'Marge',
                             'taxes'               => 'Taxes',
