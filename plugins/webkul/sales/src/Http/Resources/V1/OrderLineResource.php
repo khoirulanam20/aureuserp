@@ -35,6 +35,7 @@ class OrderLineResource extends JsonResource
             'qty_to_invoice'            => (float) $this->qty_to_invoice,
             'product_packaging_qty'     => (float) $this->product_packaging_qty,
             'price_unit'                => (float) $this->price_unit,
+            'price_per_ton'             => $this->price_per_ton === null ? null : (float) $this->price_per_ton,
             'technical_price_unit'      => (float) $this->technical_price_unit,
             'discount'                  => (float) $this->discount,
             'price_subtotal'            => (float) $this->price_subtotal,

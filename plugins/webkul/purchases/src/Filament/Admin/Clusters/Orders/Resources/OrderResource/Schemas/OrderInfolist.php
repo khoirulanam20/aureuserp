@@ -248,6 +248,9 @@ class OrderInfolist
                                                 ->icon('heroicon-o-question-mark-circle')
                                                 ->placeholder('—')
                                                 ->tooltip(__('purchases::filament/admin/clusters/orders/resources/order.infolist.tabs.additional.entries.incoterm-tooltip')),
+                                            TextEntry::make('freight_amount')
+                                                ->label(__('purchases::filament/admin/clusters/orders/resources/order.infolist.tabs.additional.entries.freight'))
+                                                ->formatStateUsing(fn ($state): string => filled($state) ? number_format((float) $state, 2) : '—'),
                                         ]),
 
                                         Group::make([

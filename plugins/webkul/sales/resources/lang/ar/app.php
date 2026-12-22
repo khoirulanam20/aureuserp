@@ -16,6 +16,7 @@ return [
         'quantity'              => 'الكمية',
         'unit'                  => 'الوحدة',
         'unit-price'            => 'سعر الوحدة',
+        'price-per-ton'         => 'سعر الطن',
         'amount'                => 'المبلغ',
         'options'               => 'الخيارات',
         'subtotal'              => 'المجموع الفرعي',

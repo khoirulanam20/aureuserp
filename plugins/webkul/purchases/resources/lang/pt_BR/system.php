@@ -1,0 +1,7 @@
+<?php
+
+return [
+    'procurement' => [
+        'no-vendor' => 'Não há fornecedor válido para gerar um pedido de compra do produto ":product" (sem fornecedor definido, quantidade mínima não atingida ou datas inválidas). Acesse o formulário do produto e complete a lista de fornecedores.',
+    ],
+];

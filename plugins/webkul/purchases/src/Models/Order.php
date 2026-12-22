@@ -66,6 +66,7 @@ class Order extends Model
         'planned_at',
         'calendar_start_at',
         'incoterm_location',
+        'freight_amount',
         'effective_date',
         'report_grids',
         'requisition_id',
@@ -97,6 +98,7 @@ class Order extends Model
         'calendar_start_at'        => 'datetime',
         'effective_date'           => 'datetime',
         'untaxed_amount'           => 'decimal:4',
+        'freight_amount'           => 'decimal:4',
     ];
 
     public function getModelTitle(): string
@@ -259,7 +261,7 @@ class Order extends Model
 
         if ($companyCurrencyId && $this->currency_id && (int) $this->currency_id !== (int) $companyCurrencyId) {
             $companyCurrency = Currency::find($companyCurrencyId);
-            $orderCurrency   = Currency::find($this->currency_id);
+            $orderCurrency = Currency::find($this->currency_id);
 
             $this->currency_rate = ($companyCurrency && $orderCurrency)
                 ? (float) $orderCurrency->getConversionRate($companyCurrency, $orderCurrency)

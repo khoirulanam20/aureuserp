@@ -139,6 +139,26 @@ class Move extends BaseMove
         ) < 0;
     }
 
+    /**
+     * Quantity of this component still missing, in the move UoM, or 0 when nothing is short.
+     */
+    public function shortageQuantity(): float
+    {
+        if (! $this->raw_material_order_id) {
+            return 0;
+        }
+
+        if ($this->isAwaitingReservation()) {
+            return max((float) $this->product_uom_qty - (float) $this->quantity, 0);
+        }
+
+        if ($this->state === MoveState::DRAFT && (float) $this->product_uom_qty > 0 && ($this->forecast_availability ?? 1) <= 0) {
+            return (float) $this->product_uom_qty;
+        }
+
+        return 0;
+    }
+
     public function shouldBypassSetQtyProducing(): bool
     {
         if (in_array($this->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])) {

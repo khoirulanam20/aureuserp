@@ -82,6 +82,11 @@ class QuotationInfolist
                                     ->placeholder('-')
                                     ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.section.general.entries.payment-term'))
                                     ->icon('heroicon-o-calendar-days'),
+                                TextEntry::make('currency_rate')
+                                    ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.section.general.entries.currency-rate'))
+                                    ->icon('heroicon-o-arrows-right-left')
+                                    ->formatStateUsing(fn ($state): string => rtrim(rtrim(number_format((float) $state, 10, '.', ''), '0'), '.'))
+                                    ->visible(fn ($record): bool => (float) $record?->currency_rate > 0 && (float) $record->currency_rate !== 1.0),
                             ])->columns(2),
                     ]),
                 Tabs::make()
@@ -135,6 +140,10 @@ class QuotationInfolist
                                             ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.tabs.order-line.repeater.products.entries.packaging')),
                                         InfolistTableColumn::make('price_unit')
                                             ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.tabs.order-line.repeater.products.entries.unit-price'))
+                                            ->toggleable()
+                                            ->width(100),
+                                        InfolistTableColumn::make('price_per_ton')
+                                            ->label(__('sales::filament/clusters/orders/resources/quotation.infolist.tabs.order-line.repeater.products.entries.price-per-ton'))
                                             ->toggleable()
                                             ->width(100),
                                         InfolistTableColumn::make('margin')
@@ -204,6 +213,11 @@ class QuotationInfolist
                                             ->visible(fn (ProductSettings $settings) => $settings->enable_packagings),
 
                                         TextEntry::make('price_unit')
+                                            ->placeholder('-')
+                                            ->money(fn ($record) => $record->currency->code)
+                                            ->weight(FontWeight::Medium),
+
+                                        TextEntry::make('price_per_ton')
                                             ->placeholder('-')
                                             ->money(fn ($record) => $record->currency->code)
                                             ->weight(FontWeight::Medium),

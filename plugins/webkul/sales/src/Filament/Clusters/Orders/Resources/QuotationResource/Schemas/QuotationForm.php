@@ -50,6 +50,7 @@ use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn;
 use Webkul\Support\Models\Company;
 use Webkul\Support\Models\Currency;
+use Webkul\Support\Models\CurrencyRate;
 use Webkul\Support\Models\UOM;
 
 class QuotationForm
@@ -158,6 +159,13 @@ class QuotationForm
                                         static::syncCurrencyFromPriceList($set, $get, $previousCurrencyId, $get('company_id'));
                                     })
                                     ->disabled(fn ($record): bool => $record?->locked || in_array($record?->state, [OrderState::SALE, OrderState::CANCEL]))
+                                    ->columnSpan(1),
+                                TextInput::make('currency_rate')
+                                    ->label(__('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.currency-rate'))
+                                    ->formatStateUsing(fn ($state): string => rtrim(rtrim(number_format((float) $state, 10, '.', ''), '0'), '.'))
+                                    ->disabled()
+                                    ->dehydrated(false)
+                                    ->visible(fn ($record): bool => (float) $record?->currency_rate > 0 && (float) $record->currency_rate !== 1.0)
                                     ->columnSpan(1),
                                 QuotationInfolist::manufacturingOrdersEntry(),
                             ])->columns(2),
@@ -423,6 +431,10 @@ class QuotationForm
                     ->markAsRequired()
                     ->resizable()
                     ->wrapHeader(false),
+                TableColumn::make('price_per_ton')
+                    ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.price-per-ton'))
+                    ->resizable()
+                    ->wrapHeader(false),
                 TableColumn::make('margin')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.margin'))
                     ->toggleable(isToggledHiddenByDefault: true)
@@ -663,7 +675,18 @@ class QuotationForm
                     ->required()
                     ->live(onBlur: true)
                     ->afterStateUpdated(fn (Set $set, Get $get) => self::calculateLineTotals($set, $get))
+                    ->readOnly(fn (Get $get): bool => static::linePricedPerTon($get))
                     ->disabled(fn (): bool => $record?->locked || in_array($record?->state, [OrderState::CANCEL])),
+                TextInput::make('price_per_ton')
+                    ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.fields.price-per-ton'))
+                    ->numeric()
+                    ->minValue(0)
+                    ->maxValue(99999999999)
+                    ->live(onBlur: true)
+                    ->dehydrated()
+                    ->dehydrateStateUsing(fn ($state) => filled($state) ? $state : null)
+                    ->afterStateUpdated(fn (Set $set, Get $get) => static::afterPricePerTonUpdated($set, $get))
+                    ->disabled(fn (Get $get): bool => ! static::linePricedPerTon($get) || $record?->locked || in_array($record?->state, [OrderState::CANCEL])),
                 TextInput::make('margin')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.fields.margin'))
                     ->numeric()
@@ -1048,6 +1071,8 @@ class QuotationForm
 
         $set('price_unit', round($priceUnit, 2));
 
+        static::syncPricePerTon($set, '', $get('../../currency_id'), $get('product_uom_id'), round($priceUnit, 2));
+
         $set('taxes', TaxModel::forProduct($product, TypeTaxUse::SALE, $get('../../company_id')));
 
         $packaging = static::getBestPackaging($get('product_id'), round($uomQuantity, 2));
@@ -1084,7 +1109,11 @@ class QuotationForm
 
         $set('product_packaging_qty', $packaging['packaging_qty'] ?? null);
 
-        $set('price_unit', round(static::calculateUnitPrice($get), 2));
+        if (static::linePricedPerTon($get) && filled($get('price_per_ton'))) {
+            $set('price_unit', static::pricePerTonToUnitPrice($get('price_per_ton'), $get('product_uom_id')));
+        } else {
+            $set('price_unit', round(static::calculateUnitPrice($get), 2));
+        }
 
         self::calculateLineTotals($set, $get);
     }
@@ -1110,6 +1139,8 @@ class QuotationForm
         $priceUnit = static::calculateUnitPrice($get);
 
         $set('price_unit', round($priceUnit, 2));
+
+        static::syncPricePerTon($set, '', $get('../../currency_id'), $get('product_uom_id'), round($priceUnit, 2));
 
         $purchasePrice = static::calculatePurchasePrice(
             $product,
@@ -1210,6 +1241,8 @@ class QuotationForm
 
                 $set("products.$key.price_unit", round($priceUnit, 2));
 
+                static::syncPricePerTon($set, "products.$key.", $toCurrencyId, $product['product_uom_id'] ?? null, round($priceUnit, 2));
+
                 $purchasePrice = static::convertPrice($product['purchase_price'] ?? 0, $fromCurrencyId, $toCurrencyId, $companyId);
 
                 $set("products.$key.purchase_price", round($purchasePrice, 2));
@@ -1231,6 +1264,101 @@ class QuotationForm
                 $set("optionalProducts.$key.price_unit", round($priceUnit, 2));
             }
         }
+    }
+
+    /**
+     * Export lines are quoted per ton: the ton UOM sits in the same category as the
+     * line's kilogram UOM, so the factor between them comes from the UOM master.
+     */
+    private static function linePricedPerTon(Get $get): bool
+    {
+        return static::isPricedPerTon($get('../../currency_id'), $get('product_uom_id'));
+    }
+
+    private static function isPricedPerTon(mixed $currencyId, mixed $uomId): bool
+    {
+        if (! filled($currencyId) || ! filled($uomId)) {
+            return false;
+        }
+
+        if (Currency::whereKey($currencyId)->value('name') !== 'USD') {
+            return false;
+        }
+
+        $uom = UOM::find($uomId);
+
+        return strtolower((string) $uom?->name) === 'kg' && static::tonUomFor($uom) !== null;
+    }
+
+    private static function tonUomFor(?UOM $uom): ?UOM
+    {
+        return $uom
+            ? UOM::where('category_id', $uom->category_id)->where('name', 't')->first()
+            : null;
+    }
+
+    private static function pricePerTonToUnitPrice(mixed $pricePerTon, mixed $uomId): float
+    {
+        $uom = UOM::find($uomId);
+
+        $ton = static::tonUomFor($uom);
+
+        return $ton ? round($ton->computePrice((float) $pricePerTon, $uom), 4) : 0.0;
+    }
+
+    private static function afterPricePerTonUpdated(Set $set, Get $get): void
+    {
+        $set('price_unit', static::pricePerTonToUnitPrice($get('price_per_ton'), $get('product_uom_id')));
+
+        self::calculateLineTotals($set, $get);
+    }
+
+    /**
+     * Fill Price per Ton from the line's unit price, or clear it when the line
+     * is no longer a USD kilogram line.
+     */
+    private static function syncPricePerTon(Set $set, string $prefix, mixed $currencyId, mixed $uomId, float $priceUnit): void
+    {
+        if (! static::isPricedPerTon($currencyId, $uomId)) {
+            $set($prefix.'price_per_ton', null);
+
+            return;
+        }
+
+        $uom = UOM::find($uomId);
+
+        $pricePerTon = round($uom->computePrice($priceUnit, static::tonUomFor($uom)), 4);
+
+        $set($prefix.'price_per_ton', $pricePerTon);
+
+        $set($prefix.'price_unit', static::pricePerTonToUnitPrice($pricePerTon, $uomId));
+    }
+
+    private static function warnIfCurrencyRateMissing(?int $currencyId, mixed $companyId, mixed $date): void
+    {
+        $company = Company::find($companyId);
+
+        if (! $currencyId || ! $company || (int) $company->currency_id === $currencyId) {
+            return;
+        }
+
+        $hasRate = CurrencyRate::query()
+            ->where('currency_id', $currencyId)
+            ->where(fn (Builder $query) => $query->whereNull('company_id')->orWhere('company_id', $company->id))
+            ->whereDate('name', '<=', filled($date) ? $date : now()->toDateString())
+            ->exists();
+
+        if ($hasRate) {
+            return;
+        }
+
+        Notification::make()
+            ->warning()
+            ->title(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.notifications.missing-currency-rate.title'))
+            ->body(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.notifications.missing-currency-rate.body', [
+                'currency' => Currency::whereKey($currencyId)->value('name'),
+            ]))
+            ->send();
     }
 
     private static function calculateUnitQuantity($fromUomId, $quantity, $toUomId = null): float
@@ -1305,6 +1433,8 @@ class QuotationForm
 
         $set('currency_id', $currencyId);
 
+        static::warnIfCurrencyRateMissing($currencyId ? (int) $currencyId : null, $get('company_id') ?? current_company_id(), $get('date_order'));
+
         if ($priceList) {
             static::repriceLines($set, $get);
 
@@ -1377,6 +1507,8 @@ class QuotationForm
             );
 
             $set("products.$key.price_unit", round($priceUnit, 2));
+
+            static::syncPricePerTon($set, "products.$key.", $currencyId, $line['product_uom_id'] ?? null, round($priceUnit, 2));
 
             static::calculateLineTotals($set, $get, "products.$key.");
         }

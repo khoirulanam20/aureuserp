@@ -338,16 +338,45 @@ class Order extends Model
             ?? $this->currency_id
             ?? default_currency_id();
 
-        if ($companyCurrencyId && $this->currency_id && (int) $this->currency_id !== (int) $companyCurrencyId) {
-            $companyCurrency = Currency::find($companyCurrencyId);
-            $orderCurrency   = Currency::find($this->currency_id);
-
-            $this->currency_rate = ($companyCurrency && $orderCurrency)
-                ? (float) $orderCurrency->getConversionRate($companyCurrency, $orderCurrency)
-                : 1.0;
-        } else {
+        if (! $companyCurrencyId || ! $this->currency_id || (int) $this->currency_id === (int) $companyCurrencyId) {
             $this->currency_rate = 1.0;
+
+            return;
         }
+
+        if (! $this->shouldRecomputeCurrencyRate()) {
+            return;
+        }
+
+        $companyCurrency = Currency::find($companyCurrencyId);
+        $orderCurrency = Currency::find($this->currency_id);
+
+        $this->currency_rate = ($companyCurrency && $orderCurrency)
+            ? (float) $orderCurrency->getConversionRate(
+                $companyCurrency,
+                $orderCurrency,
+                Company::find($this->company_id),
+                ($this->date_order ?? now())->toDateString(),
+            )
+            : 1.0;
+    }
+
+    /**
+     * The stored rate is the quarterly rate in force when the order was priced.
+     * It is only refreshed while the order is still a quotation and its currency
+     * or order date changed, so later saves and payments never alter it.
+     */
+    protected function shouldRecomputeCurrencyRate(): bool
+    {
+        if (! (float) $this->currency_rate) {
+            return true;
+        }
+
+        if ($this->getOriginal('state') === OrderState::SALE) {
+            return false;
+        }
+
+        return $this->isDirty(['currency_id', 'date_order']);
     }
 
     public function computeWarehouseId()

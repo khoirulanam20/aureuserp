@@ -270,14 +270,24 @@ class OrderForm
                                         TextInput::make('origin')
                                             ->label(__('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.source-document'))
                                             ->maxLength(255),
-                                        Select::make('incoterm_id')
-                                            ->label(__('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.incoterm'))
-                                            ->relationship('incoterm', 'name')
-                                            ->searchable()
-                                            ->preload()
-                                            ->createOptionForm(fn (Schema $schema) => IncotermResource::form($schema))
-                                            ->hintIcon('heroicon-o-question-mark-circle', tooltip: __('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.incoterm-tooltip'))
-                                            ->disabled(fn ($record): bool => $record && ! in_array($record?->state, [OrderState::DRAFT, OrderState::SENT, OrderState::PURCHASE])),
+                                        Group::make()
+                                            ->schema([
+                                                Select::make('incoterm_id')
+                                                    ->label(__('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.incoterm'))
+                                                    ->relationship('incoterm', 'name')
+                                                    ->searchable()
+                                                    ->preload()
+                                                    ->createOptionForm(fn (Schema $schema) => IncotermResource::form($schema))
+                                                    ->hintIcon('heroicon-o-question-mark-circle', tooltip: __('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.incoterm-tooltip'))
+                                                    ->disabled(fn ($record): bool => $record && ! in_array($record?->state, [OrderState::DRAFT, OrderState::SENT, OrderState::PURCHASE])),
+                                                TextInput::make('freight_amount')
+                                                    ->label(__('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.freight'))
+                                                    ->numeric()
+                                                    ->minValue(0)
+                                                    ->maxValue(99999999999)
+                                                    ->disabled(fn ($record): bool => $record && ! in_array($record?->state, [OrderState::DRAFT, OrderState::SENT, OrderState::PURCHASE])),
+                                            ])
+                                            ->columns(2),
                                         TextInput::make('incoterm_location')
                                             ->label(__('purchases::filament/admin/clusters/orders/resources/order.form.tabs.additional.fields.incoterm-location'))
                                             ->maxLength(255)

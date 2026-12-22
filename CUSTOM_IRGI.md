@@ -821,6 +821,187 @@ Pengujian manual singkat:
 
 ---
 
+## 7. ERP-64 — Draf pembelian saat bahan MO kurang
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (tab Components), Purchase → Orders → Purchase Orders
+**Tanggal:** 2026-12-21
+
+### 7.1 Latar belakang
+
+Kalau bahan MO kurang dari stok, purchasing harus melihat sendiri bahan mana yang kurang, lalu membuat PO dari nol: pilih vendor, isi harga, pajak, dan tanggal terima. Pekerjaan ini berulang dan mudah terlewat.
+
+### 7.2 Masalah
+
+- `ProcurementRunner::runBuyRules()` (plugin inventories) masih kosong, jadi rule **Buy** tidak menghasilkan apa-apa.
+- Dari MO tidak ada jalan pintas ke form pembelian.
+- PO belum punya tempat mencatat ongkos kirim.
+
+### 7.3 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Vendor | Baris harga vendor produk dengan urutan (`sort`) terkecil yang masih berlaku untuk qty dan tanggal |
+| Produk tanpa vendor | **Gagal** dengan pesan "There is no matching vendor …", sama dengan pola error `no-rule-found` dan `no-bill-of-material` |
+| Approval | Memakai yang sudah ada: tombol **Confirm** di header PO (masuk *To Approve* bila approval PO dinyalakan) |
+| Ongkos kirim | Hanya **dicatat** (field **Freight**), tidak masuk total PO dan Bill |
+| Ubah file inti inventories | **Tidak**. Diisi lewat binding dari plugin purchases |
+| Duplikat | Satu draf per vendor + mata uang + origin. Produk yang sudah ada di draf itu tidak ditambahkan lagi |
+
+### 7.4 Before / After
+
+| | Before | After |
+|---|---|---|
+| Bahan MO kurang dan rute produk memakai rule **Buy** | Tidak terjadi apa-apa | Draf PO ke vendor default, qty sebesar kekurangan, harga/pajak/diskon dari vendor, tanggal terima mengikuti lead time |
+| Baris Components yang kurang | Hanya ikon peringatan | Ada tautan **Create Purchase** ke form PO draf (vendor, produk, qty terisi) |
+| Tab Additional Information di PO | Incoterm | **Freight** satu baris dengan Incoterm (juga tampil di halaman View) |
+| Produk berrute Buy tanpa vendor | Lolos tanpa efek | Konfirmasi ditolak dengan pesan menyebut nama produk |
+| Konfirmasi SO / POS berisi produk berrute Buy | Lolos tanpa efek | Ikut membuat draf PO (rule Buy sekarang berfungsi untuk semua pemanggil) |
+
+### 7.5 Cara kerja (teknis)
+
+1. **`Purchase\Services\ProcurementPurchaser`**: `buy()` memvalidasi semua produk dulu (satu error mengumpulkan semua produk tanpa vendor, tidak ada PO setengah jadi), lalu membuat/menambah draf lewat `Order::create` + `lines()->create`, dan memanggil `PurchaseOrder::computePurchaseOrder()` untuk total. `formDefaults()` memakai logika vendor yang sama untuk tautan manual.
+2. **`Purchase\Services\PurchasingProcurementRunner`**: pembungkus runner yang sudah terdaftar. `PurchaseServiceProvider` memakai `$this->app->extend(ProcurementRunner::class, …)`, jadi runner Manufacturing tetap dipakai untuk rule Manufacture, dan rule Buy ditangani purchases. Tidak ada yang menimpa binding Manufacturing.
+3. **Tanggal**: tanggal terima = tanggal bahan dibutuhkan, atau hari ini + lead time vendor bila lebih lambat. Order deadline = tanggal terima dikurangi lead time.
+4. **Tautan Create Purchase**: `extraItemActions` di repeater Components (`ManufacturingOrderForm`), terlihat bila `Move::shortageQuantity()` > 0 dan plugin purchases terpasang. `CreateOrder::fillForm()` mengisi form dari query `product_id`, `qty`, `origin`.
+5. **Freight**: kolom `freight_amount` (decimal 15,4, nullable) di `purchases_orders` lewat migrasi baru.
+
+### 7.6 File terdampak
+
+- `plugins/webkul/purchases/src/Services/ProcurementPurchaser.php` (baru)
+- `plugins/webkul/purchases/src/Services/PurchasingProcurementRunner.php` (baru)
+- `plugins/webkul/purchases/src/PurchaseServiceProvider.php` (extend runner, daftar migrasi)
+- `plugins/webkul/purchases/database/migrations/2026_12_21_100000_add_freight_amount_to_purchases_orders_table.php` (baru)
+- `plugins/webkul/purchases/src/Models/Order.php` (fillable + cast `freight_amount`)
+- `plugins/webkul/purchases/src/Filament/Admin/Clusters/Orders/Resources/OrderResource/Schemas/OrderForm.php` dan `OrderInfolist.php` (field Freight)
+- `plugins/webkul/purchases/src/Filament/Admin/Clusters/Orders/Resources/OrderResource/Pages/CreateOrder.php` (isi form dari tautan)
+- `plugins/webkul/purchases/resources/lang/en/system.php` (baru) dan `…/order.php` (label Freight)
+- `plugins/webkul/manufacturing/src/Models/Move.php` (`shortageQuantity()`)
+- `plugins/webkul/manufacturing/src/Filament/Clusters/Operations/Resources/ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` dan lang `manufacturing-order.php` (tautan)
+- Test: `purchases/tests/Feature/Workflows/ProcurementPurchaseTest.php`, `purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php` (+1), `manufacturing/tests/Feature/Workflows/ShortagePurchaseTest.php`, `manufacturing/tests/Feature/Filament/ManufacturingOrderCreatePurchaseTest.php`
+
+Migrasi baru: jalankan `php artisan migrate`.
+
+### 7.7 Pengujian otomatis
+
+```bash
+php artisan test --compact plugins/webkul/purchases/tests/Feature/Workflows/ProcurementPurchaseTest.php
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Workflows/ShortagePurchaseTest.php
+php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCreatePurchaseTest.php
+```
+
+Cakupan: vendor default dan harga/lead time, pajak, penggabungan per vendor + origin dan anti-duplikat, produk tanpa vendor atau vendor tidak valid, Confirm draf, Freight tidak mengubah total, runner membungkus runner Manufacturing, MO yang dikonfirmasi membuat draf sebesar kekurangan (qty stok sebagian dan penuh), tautan terlihat/tersembunyi, form terisi dari tautan.
+
+### 7.8 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. Produk bahan: pasang route **Buy** dan isi tab **Vendors** (vendor, harga, delay).
+3. Agar draf otomatis terbentuk, atur rule pengambilan bahan gudang ke **MTO** atau **MTS else MTO**. Dengan pengaturan bawaan, kekurangan bahan tidak memicu procurement, sehingga jalurnya lewat tautan.
+4. Buat MO dengan bahan yang stoknya kurang, **Confirm**. Cek **Purchase → Orders**: ada PO draf ke vendor produk.
+5. Buka MO yang bahannya kurang, tab **Components**: klik **Create Purchase**. Form PO terisi.
+6. Di PO, tab **Additional Information**: isi **Freight** di samping Incoterm, simpan.
+7. Klik **Confirm** di header PO.
+
+### 7.9 Batasan / di luar cakupan
+
+- Draf otomatis hanya terbentuk bila rule bahan MTO atau MTS else MTO (lihat 7.8 no. 3). Mengubah rule bawaan gudang tidak termasuk tiket.
+- `min_qty` vendor dibandingkan dalam UoM produk, tanpa konversi ke UoM vendor.
+- Fiscal position, payment term, dan alamat tujuan tidak diisi otomatis.
+- Draf berstatus Draft, sedangkan daftar **Purchase Orders** hanya menampilkan state Purchase/Done. Draf otomatis dicari lewat daftar **Quotations**; tautan Create Purchase tetap membuka form di **Purchase Orders** sesuai tiket.
+- Freight belum masuk total PO, Bill, atau laporan.
+
+### 7.10 Hasil test terakhir
+
+- Suite penuh `plugins/webkul/purchases/tests`: **194 passed (527 assertions)**.
+- Suite penuh `plugins/webkul/manufacturing/tests`: **146 passed (595 assertions)**.
+- Suite penuh `plugins/webkul/sales/tests` (pemanggil procurement lain): **181 passed (563 assertions)**.
+- Suite penuh `plugins/webkul/inventories/tests`: **884 passed (2352 assertions)**; `plugins/webkul/point-of-sale/tests`: **335 passed (1040 assertions)**.
+- Ulang di Docker (MySQL 8 dan Postgres 16): `purchases` **196 passed (531 assertions)**, `manufacturing` **147 passed (601 assertions)** di keduanya.
+
+---
+
+## 8. ERP-65 — Harga ekspor USD per ton
+
+**Modul:** Sales → Orders → Quotations (tab Order Line)
+**Tanggal:** 2026-12-21
+
+### 8.1 Latar belakang
+
+Harga ekspor dinegosiasikan dalam USD per ton, sedangkan stok dan pengiriman dalam kilogram. Sebelumnya user harus menghitung harga per kg sendiri lalu mengetiknya di **Unit Price**.
+
+### 8.2 Keputusan tim
+
+| Pertanyaan | Keputusan |
+|---|---|
+| Faktor ton ke kg | Dibaca dari master UoM (satuan `t` di kategori yang sama dengan `kg`) lewat `UOM::computePrice()`, tidak ditulis 1000 di kode |
+| Kapan kolom aktif | Mata uang quotation `USD` dan satuan baris `kg`. Selain itu kolom nonaktif dan kosong |
+| Kurs kuartal | Tetap diisi di master kurs (Currencies), dengan tanggal awal kuartal. Tidak ada input kurs di halaman quotation |
+| Kapan `currency_rate` dihitung | Saat order dibuat, atau saat mata uang / Order Date berubah selagi belum Sales Order. Setelah Confirm tidak dihitung ulang |
+| Kurs belum diinput | Fallback 1, plus notifikasi peringatan saat mata uang dipilih |
+| Satuan harga lain (g, lb, dst.) | Di luar tiket, belum dibangun |
+
+### 8.3 Before / After
+
+| | Before | After |
+|---|---|---|
+| Baris USD per kg | Hanya **Unit Price** yang diketik | Kolom **Price per Ton** di sebelah **Unit Price**. **Unit Price** read-only, terisi `Price per Ton / 1000` |
+| Produk dipilih / satuan diganti pada baris USD kg | Unit Price dari harga produk | Unit Price dari harga produk, **Price per Ton** terisi balik dari harga itu |
+| Mata uang atau satuan diganti keluar dari USD + kg | - | **Price per Ton** dikosongkan, **Unit Price** bisa diketik lagi |
+| `sales_orders.currency_rate` | Dihitung ulang tiap order disimpan, memakai tanggal hari ini | Memakai kurs kuartal pada Order Date, dikunci setelah Confirm |
+| Presisi `currency_rate` | 4 desimal (kurs IDR ke USD sekitar 0,00006 jadi 0,0001) | 10 desimal |
+| PDF quotation dan halaman View | - | Kolom **Price per Ton** muncul bila ada baris yang memakainya |
+| Kurs yang tersimpan | Tidak terlihat di UI | Field baca-saja **Currency Rate** di form dan halaman View, hanya bila kurs bukan 1 |
+
+### 8.4 Cara kerja (teknis)
+
+1. Migrasi `2026_12_21_000100_...`: kolom `sales_order_lines.price_per_ton` (decimal 15,4, nullable). `2026_12_21_000200_...`: `sales_orders.currency_rate` menjadi decimal 20,10.
+2. `QuotationForm`: field `price_per_ton` setelah `price_unit` (aktif lewat `linePricedPerTon()`). `afterPricePerTonUpdated()` mengisi `price_unit`. `syncPricePerTon()` dipanggil saat produk, satuan, atau mata uang berubah. Perubahan qty tidak menimpa harga yang berasal dari ton.
+3. `Order::computeCurrencyId()` memanggil `shouldRecomputeCurrencyRate()` dan memakai `date_order` sebagai tanggal kurs.
+4. `warnIfCurrencyRateMissing()` memberi notifikasi bila belum ada kurs untuk mata uang tersebut.
+
+### 8.5 File terdampak
+
+- `plugins/webkul/sales/database/migrations/2026_12_21_000100_add_price_per_ton_to_sales_order_lines_table.php` (baru)
+- `plugins/webkul/sales/database/migrations/2026_12_21_000200_widen_currency_rate_on_sales_orders_table.php` (baru)
+- `plugins/webkul/sales/src/SaleServiceProvider.php` (daftar dua migrasi)
+- `plugins/webkul/sales/src/Models/OrderLine.php` (fillable), `Order.php` (kurs dikunci)
+- `plugins/webkul/sales/src/Filament/Clusters/Orders/Resources/QuotationResource/Schemas/QuotationForm.php` dan `QuotationInfolist.php` (Price per Ton, Currency Rate)
+- `plugins/webkul/sales/src/Http/Resources/V1/OrderLineResource.php`
+- `plugins/webkul/sales/resources/views/sales/quotation.blade.php`, lang `app.php` dan `quotation.php`
+- Test: `sales/tests/Feature/Workflows/OrderCurrencyRateTest.php`, `sales/tests/Feature/Filament/QuotationResourceTest.php` (+3)
+
+Migrasi baru: jalankan `php artisan migrate`.
+
+### 8.6 Pengujian otomatis
+
+```bash
+php artisan test --compact plugins/webkul/sales/tests/Feature/Workflows/OrderCurrencyRateTest.php
+php artisan test --compact plugins/webkul/sales/tests/Feature/Filament/QuotationResourceTest.php
+```
+
+### 8.7 Pengujian manual
+
+1. `php artisan migrate`.
+2. Currencies → USD → tambah kurs dengan tanggal awal kuartal (mis. 2026-10-01).
+3. Pastikan ada price list dengan mata uang USD, dan UoM `kg` serta `t` ada di kategori berat.
+4. Buat quotation dengan price list USD, tambah produk berstatuan `kg`. Isi **Price per Ton** 250. **Unit Price** menjadi 0,25.
+5. Ganti satuan ke `g` atau ganti price list ke non-USD: **Price per Ton** kosong dan nonaktif.
+6. Confirm, lalu ubah kurs di master kurs: `currency_rate` di order tidak berubah.
+
+### 8.8 Batasan / di luar cakupan
+
+- Kolom **Price per Ton** belum ada di Invoice.
+- Tombol Download PDF quotation tidak ada (PDF hanya sebagai lampiran **Send by Email**) dan tidak termasuk tiket.
+- `currency_rates.rate` masih decimal 15,6: kurs sekecil 0,00006 hanya punya 2 angka signifikan. Isi kurs dengan arah yang presisinya cukup, atau perlu tiket terpisah untuk memperlebar kolom itu.
+- Mata uang order mengikuti price list (atau mata uang perusahaan), bukan dipilih bebas.
+- Optional products belum punya Price per Ton.
+
+### 8.9 Hasil test terakhir
+
+- Suite penuh `plugins/webkul/sales/tests`: **190 passed (578 assertions)** di MySQL 8 dan Postgres 16 (Docker).
+- Regresi ERP-64 dan ERP-75 setelah perubahan ini: lihat 7.10; test ERP-75 (3 file) 21 passed di kedua database.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

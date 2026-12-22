@@ -53,6 +53,9 @@ return [
                     'uom'                             => 'UoM',
                     'forecast'                        => 'Previsión',
                 ],
+                'actions' => [
+                    'create-purchase' => 'Crear compra',
+                ],
             ],
             'work-orders' => [
                 'title'        => 'Órdenes de trabajo',

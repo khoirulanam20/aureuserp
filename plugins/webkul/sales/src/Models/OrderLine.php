@@ -62,6 +62,7 @@ class OrderLine extends Model implements Sortable
         'name',
         'product_uom_qty',
         'price_unit',
+        'price_per_ton',
         'discount',
         'price_subtotal',
         'price_total',
