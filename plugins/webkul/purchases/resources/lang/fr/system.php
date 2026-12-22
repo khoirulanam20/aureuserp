@@ -1,0 +1,7 @@
+<?php
+
+return [
+    'procurement' => [
+        'no-vendor' => 'Aucun fournisseur valide pour générer un bon de commande du produit ":product" (aucun fournisseur défini, quantité minimale non atteinte ou dates non valides). Allez sur la fiche produit et complétez la liste des fournisseurs.',
+    ],
+];

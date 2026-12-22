@@ -53,6 +53,9 @@ return [
                     'uom'                             => 'وحدة القياس',
                     'forecast'                        => 'التوقع',
                 ],
+                'actions' => [
+                    'create-purchase' => 'إنشاء طلب شراء',
+                ],
             ],
             'work-orders' => [
                 'title'        => 'أوامر العمل',
