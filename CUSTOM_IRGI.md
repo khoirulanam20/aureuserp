@@ -1060,6 +1060,28 @@ Tombol tambah komponen sudah nonaktif saat MO Done/Cancelled, tetapi tombol hapu
 
 ---
 
+## 11. Bug — Consumption Efficiency tidak masuk akal
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (daftar dan View)
+**Tanggal:** 2026-12-23
+
+**Rumus:** kebutuhan komponen menurut BoM / komponen yang terpakai x 100. Di atas 100% berarti lebih hemat dari BoM, di bawah 100% berarti lebih boros.
+
+**Penyebab:** kebutuhan BoM dihitung `qty baris BoM x qty MO` tanpa dibagi qty hasil BoM. Untuk BoM per 1000 kg, hasilnya 1000 kali terlalu besar. Satuan juga dijumlahkan apa adanya.
+
+| | Before | After |
+|---|---|---|
+| MO 2000 kg, BoM per 1000 kg, pemakaian tepat sesuai BoM | 100000% | 100% |
+| Komponen gram dicampur kg | Angka langsung dijumlah | Disamakan ke satuan dasar kategori |
+| Satuan MO beda dari BoM (ton vs kg) | Tidak dikonversi | Dikonversi |
+
+- File: `plugins/webkul/manufacturing/src/Models/Order.php` (`getConsumptionEfficiencyAttribute()`, memakai `getMovesRawValues()`).
+- Test: `plugins/webkul/manufacturing/tests/Feature/Workflows/ConsumptionEfficiencyTest.php`.
+- Nilai dihitung saat ditampilkan, jadi MO lama ikut benar tanpa migrasi.
+- Batasan: komponen beda kategori satuan (kg dan pcs) tetap dijumlahkan menjadi satu angka, seperti sebelumnya.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

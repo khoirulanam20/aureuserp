@@ -293,21 +293,27 @@ class Order extends Model
         return $deliveryCount;
     }
 
+    /**
+     * Components the bill of material expects for this order against the components consumed, in percent.
+     * Both sides are in the reference unit of their category, so a gram and a ton can be added up.
+     */
     public function getConsumptionEfficiencyAttribute(): ?float
     {
-        $bomLines = $this->billOfMaterial?->lines ?? collect();
-
-        if ($bomLines->isEmpty()) {
+        if ((float) $this->billOfMaterial?->quantity <= 0 || $this->billOfMaterial->lines->isEmpty()) {
             return null;
         }
 
-        $expected = $bomLines->sum(fn ($line) => (float) $line->quantity * (float) $this->quantity);
-
-        $actual = $this->rawMaterialMoves->sum(fn ($move) => (float) $move->quantity);
+        $actual = $this->rawMaterialMoves->sum(fn ($move) => (float) $move->quantity / ((float) $move->uom?->factor ?: 1));
 
         if ($actual <= 0) {
             return null;
         }
+
+        $expectedMoves = collect($this->getMovesRawValues());
+
+        $uoms = UOM::withTrashed()->findMany($expectedMoves->pluck('uom_id')->unique())->keyBy('id');
+
+        $expected = $expectedMoves->sum(fn (array $move) => (float) $move['product_uom_qty'] / ((float) $uoms->get($move['uom_id'])?->factor ?: 1));
 
         return round(($expected / $actual) * 100, 2);
     }
