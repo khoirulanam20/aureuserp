@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Manufacturing\Enums\BillOfMaterialConsumption;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
@@ -228,4 +229,60 @@ it('refuses a milling order whose charcoal comes from two lots', function () {
 
     expect(fn () => $order->refresh()->generateLot())
         ->toThrow(Exception::class, 'ARANG-001, ARANG-002');
+});
+
+/**
+ * Creates the order from the form with 1200 kg typed against a 1000 kg ratio, then confirms it.
+ */
+function overweightOrder(object $test): Order
+{
+    $test->bom->update(['consumption' => BillOfMaterialConsumption::WARNING]);
+
+    InventoryHelper::stockUp($test->charcoal, $test->stock, 1200, InventoryHelper::lot($test->charcoal, 'ARANG-001')->id);
+
+    weigh($test, millingForm($test), charcoal: 1200, ground: 1000, ash: 0, mogolan: 0)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    $order = Order::query()->latest('id')->firstOrFail();
+
+    expect((float) $order->rawMaterialMoves->first()->product_uom_qty)->toBe(1200.0);
+
+    ManufacturingHelper::confirm($order);
+
+    return $order->refresh();
+}
+
+it('produces all without a consumption warning when the typed quantity is consumed', function () {
+    $order = overweightOrder($this);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction('done');
+
+    expect($order->refresh()->getConsumptionIssues())->toBeEmpty()
+        ->and($order->state)->toBe(ManufacturingOrderState::DONE)
+        ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(1200.0)
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(0.0);
+});
+
+it('compares the consumption with the typed quantity, not the bill of material ratio', function () {
+    $order = overweightOrder($this);
+    $order->setQuantities();
+
+    $order->refresh()->rawMaterialMoves->first()->update(['quantity' => 1100, 'is_picked' => true]);
+
+    [[, , $consumed, $toConsume]] = $order->refresh()->getConsumptionIssues();
+
+    expect($consumed)->toBe(1100.0)->and($toConsume)->toBe(1200.0);
+});
+
+it('still compares with the ratio when the bill of material has no actual quantity', function () {
+    $order = overweightOrder($this);
+    $this->bom->update(['uses_actual_quantity' => false]);
+
+    $order->refresh()->setQuantities();
+
+    [[, , $consumed, $toConsume]] = $order->refresh()->getConsumptionIssues();
+
+    expect($consumed)->toBe(1200.0)->and($toConsume)->toBe(1000.0);
 });

@@ -1482,6 +1482,9 @@ class Order extends Model
             ]));
     }
 
+    /**
+     * Components consumed in another quantity than expected: the typed quantity on an actual-quantity order, the BoM ratio otherwise.
+     */
     public function getConsumptionIssues(): array
     {
         $issues = [];
@@ -1494,7 +1497,9 @@ class Order extends Model
             return $issues;
         }
 
-        $expectedMoveValues = $this->getMovesRawValues();
+        $expectedMoveValues = $this->billOfMaterial->uses_actual_quantity
+            ? $this->rawMaterialMoves
+            : $this->getMovesRawValues();
 
         $expectedQtyByProduct = [];
 

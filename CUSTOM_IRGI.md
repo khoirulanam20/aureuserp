@@ -1111,6 +1111,36 @@ MO yang memakai seluruh hasil giling: angkanya tidak berubah. Giling yang tidak 
 
 ---
 
+## 13. Bug — Consumption Warning memakai rasio BoM, bukan To Consume yang diketik
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Produce All
+**Tanggal:** 2026-12-23
+
+### 13.1 Masalah
+
+Angka To Consume yang diketik tersimpan benar di DB, tetapi `Order::getConsumptionIssues()` menghitung angka pembanding dari rasio BoM. Pada BoM ber-toggle **Actual quantity** (ERP-74) rasio bukan acuan, jadi dialog muncul tanpa alasan. Tombol **Set Quantities and Confirm** memakai angka yang sama, sehingga konsumsi hasil timbang bisa tertimpa angka rasio.
+
+### 13.2 Before / After
+
+Contoh: rasio BoM 1000, To Consume diketik 1200, Consumption BoM = Warning atau Strict.
+
+| BoM ber-toggle Actual quantity | Before | After |
+|---|---|---|
+| Consumed 1200 | Dialog muncul, To Consume 1000 | Tanpa Consumption Warning |
+| Consumed diubah ke 1100 | To Consume 1000 | To Consume 1200 |
+| Set Quantities and Confirm | Konsumsi menjadi 1000 | Konsumsi menjadi 1200 |
+
+BoM tanpa toggle tidak berubah: pembandingnya tetap rasio BoM.
+
+### 13.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `getConsumptionIssues()` |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +3 test |
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
