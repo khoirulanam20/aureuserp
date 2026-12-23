@@ -3,6 +3,7 @@
 namespace Webkul\Purchase\Http\Controllers\API\V1;
 
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Knuckles\Scribe\Attributes\Authenticated;
@@ -143,6 +144,8 @@ class PurchaseOrderController extends Controller
         $order = PurchaseOrder::findOrFail($id);
 
         Gate::authorize('update', $order);
+
+        abort_if(PurchaseOrderFacade::isOrderLockedForUser($order, Auth::user()), 403, 'Only an approver can edit a purchase order that is waiting for approval or confirmed.');
 
         $data = $request->validated();
 

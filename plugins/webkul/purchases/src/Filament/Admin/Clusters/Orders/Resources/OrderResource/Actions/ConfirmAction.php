@@ -5,6 +5,7 @@ namespace Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource
 use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Filament\Resources\Pages\EditRecord;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Component;
 use Throwable;
@@ -40,6 +41,10 @@ class ConfirmAction extends Action
                         ->body(__('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.action.notification.success.body'))
                         ->success()
                         ->send();
+
+                    if ($livewire instanceof EditRecord && ! $livewire::getResource()::canEdit($livewire->getRecord())) {
+                        $livewire->redirect($livewire::getResource()::getUrl('view', ['record' => $livewire->getRecord()]));
+                    }
                 } catch (Throwable $e) {
                     Notification::make()
                         ->danger()

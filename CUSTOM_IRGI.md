@@ -1003,6 +1003,43 @@ php artisan test --compact plugins/webkul/sales/tests/Feature/Filament/Quotation
 
 ---
 
+## 9. Bug — Purchaser bisa edit PO To Approve dan Purchase Order
+
+**Modul:** Purchases → Orders (Quotations, Purchase Orders) dan API purchase order
+**Tanggal:** 2026-12-23
+
+### 9.1 Masalah
+
+Ambang approval hanya dihitung saat **Confirm**. Setelah itu purchaser masih bisa mengubah harga lalu Save, sehingga total berubah tanpa approval ulang.
+
+### 9.2 Before / After
+
+Berlaku saat **Order Approval** aktif di Settings. Approver = user dengan resource permission Global atau Group.
+
+| | Before | After |
+|---|---|---|
+| Non-approver, PO To Approve / Purchase Order / Locked | Bisa Edit dan Save | Halaman Edit ditolak (403), tombol Edit hilang; View tetap bisa |
+| Tab Edit yang dibuka sebelum status berubah | Save berhasil | Save ditolak |
+| Non-approver klik Confirm dari halaman Edit | Tetap di Edit | Dialihkan ke halaman View |
+| `PUT/PATCH` API purchase order oleh non-approver | Tersimpan | 403 |
+| Approver, PO Draft / RFQ Sent, atau Order Approval nonaktif | Bisa Edit | Sama |
+
+Untuk merevisi PO, purchaser memakai **Cancel** → **Set to Draft** → Edit → **Confirm**; ambang dihitung ulang saat Confirm.
+
+### 9.3 File terdampak
+
+- `plugins/webkul/purchases/src/Services/OrderWorkflow.php` (`isLockedFor()`), `src/PurchaseOrder.php`
+- `.../Orders/Resources/OrderResource.php` (izin Edit), `OrderResource/Actions/ConfirmAction.php` (pengalihan)
+- `plugins/webkul/purchases/src/Http/Controllers/API/V1/PurchaseOrderController.php`
+- Test: `purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php`, `purchases/tests/Feature/API/V1/PurchaseOrderTest.php`
+
+### 9.4 Batasan
+
+- PO di bawah ambang yang sudah Confirm juga terkunci untuk non-approver, supaya totalnya tidak bisa dinaikkan melewati ambang.
+- Approval berjenjang tetap di ERP-66.
+
+---
+
 ## 10. Bug — Komponen MO Done masih bisa dihapus
 
 **Modul:** Manufacturing → Operations → Manufacturing Orders (Edit)

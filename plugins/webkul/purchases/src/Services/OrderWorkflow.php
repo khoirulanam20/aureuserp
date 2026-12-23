@@ -128,6 +128,21 @@ class OrderWorkflow
             && in_array($user->resource_permission, [PermissionType::GLOBAL, PermissionType::GROUP]);
     }
 
+    /**
+     * With order approval on, an order sent for approval or already confirmed can only be changed by an approver,
+     * so its total cannot drop below (or rise above) the approval amount without a new approval.
+     */
+    public function isLockedFor(Order $record, $user): bool
+    {
+        return settings(OrderSettings::class)->enable_order_approval
+            && in_array($record->state, [
+                PurchaseEnums\OrderState::TO_APPROVE,
+                PurchaseEnums\OrderState::PURCHASE,
+                PurchaseEnums\OrderState::DONE,
+            ], true)
+            && ! $this->canApprove($user);
+    }
+
     public function cancel(Order $record): Order
     {
         $record->update([
