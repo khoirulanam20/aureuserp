@@ -739,8 +739,8 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 |---|---|
 | MO mana yang kena | MO dengan BoM ber-toggle **Actual quantity** (bukan Cancel) |
 | Izin | Tiga izin di Role: `fill_weighing` (isi), `approve_weighing_milling` (SPV Giling), `approve_weighing_raw_material` (SPV Bahan Baku). SPV giling: isi + setujui giling. SPV bahan baku: setujui bahan baku |
-| Field yang dikunci | `Quantity`, `To Consume` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
-| Kapan terkunci | Setelah **kedua** persetujuan ada, atau user tidak punya izin isi. Hanya berlaku saat Draft; setelah Confirm field memang sudah terkunci |
+| Field yang dikunci | `Quantity` (termasuk qty producing setelah Confirm), `To Consume` dan `Quantity` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
+| Kapan terkunci | Setelah **kedua** persetujuan ada, di semua status termasuk setelah Confirm. Tanpa izin isi: hanya saat Draft |
 | Satu orang dua tanda | Tidak boleh |
 | Buka persetujuan | Tiap pihak hanya membuka tandanya sendiri. Field terbuka lagi |
 | Angka berubah setelah ada persetujuan | Semua persetujuan dihapus otomatis saat Save + catatan Chatter |
@@ -765,7 +765,7 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 1. **Kolom** `milling_approved_by/at`, `raw_material_approved_by/at` di `manufacturing_orders` (tidak di `$fillable`, diisi lewat `forceFill`, jadi tidak bisa diset dari form).
 2. **Migrasi** yang sama membuat ketiga izin (guard `web`, nama format Shield `fill_weighing_manufacturing_manufacturing::order` dst., supaya tampil di halaman Roles) dan memberikannya ke role default (Admin), supaya admin lama tetap bisa mengisi angka.
 3. **`Order`**: `needsWeighingApproval()`, `isWeighingApproved()`, `canApproveWeighing()`, `canRevokeWeighing()`, `approveWeighing()`, `revokeWeighing()`, `resetWeighingApproval()`, `weighingSnapshot()`.
-4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `product_uom_qty` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
+4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `quantity_producing`, `product_uom_qty` dan `quantity` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
 5. **Header**: `WeighingApprovalAction::forSlot('raw_material'|'milling')` di halaman Edit dan View. Yang disetujui adalah angka yang **tersimpan**. Kalau angka timbangan di form berbeda dari yang tersimpan (belum Save), Approve ditolak dengan notifikasi *Save your changes first* dan angka di layar tidak diubah.
 6. **Reset**: `EditManufacturingOrder::beforeSave()` menyimpan `weighingSnapshot()`, `afterSave()` membandingkan dan memanggil `resetWeighingApproval()` bila berbeda.
 
@@ -782,7 +782,7 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 | 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php`, `ViewManufacturingOrder.php` | Tombol di header; reset saat angka berubah (Edit) |
 | 8 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | `isWeighingLocked()` pada field timbangan |
 | 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/system.php` + `filament/clusters/operations/actions/weighing-approval.php` | Teks Chatter, nama pihak, modal (file action **baru**) |
-| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 8 test |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 9 test |
 
 ### 6.6 Pengujian
 
@@ -800,6 +800,7 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 | 6 | Confirm tanpa persetujuan | MO Confirmed |
 | 7 | BoM tanpa Actual quantity | Tombol tidak tampil |
 | 8 | Quantity / abu diubah tanpa Save lalu Approve | Ditolak, notifikasi *Save your changes first*, angka di form tetap, belum tersetujui |
+| 9 | MO sudah Confirm, kedua SPV setuju, lalu Edit (termasuk tab yang dibuka sebelum disetujui) | `Quantity` komponen dan qty producing terkunci, angka tidak tersimpan; terbuka lagi setelah satu tanda dibuka |
 
 Pengujian manual singkat:
 1. Jalankan `php artisan migrate`.
@@ -999,6 +1000,26 @@ php artisan test --compact plugins/webkul/sales/tests/Feature/Filament/Quotation
 
 - Suite penuh `plugins/webkul/sales/tests`: **190 passed (578 assertions)** di MySQL 8 dan Postgres 16 (Docker).
 - Regresi ERP-64 dan ERP-75 setelah perubahan ini: lihat 7.10; test ERP-75 (3 file) 21 passed di kedua database.
+
+---
+
+## 10. Bug — Komponen MO Done masih bisa dihapus
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (Edit)
+**Tanggal:** 2026-12-23
+
+Tombol tambah komponen sudah nonaktif saat MO Done/Cancelled, tetapi tombol hapus tidak. Baris yang dihapus ikut hilang dari database saat Save.
+
+| MO Done / Cancelled | Before | After |
+|---|---|---|
+| Hapus baris komponen | Bisa, hilang permanen | Tidak bisa |
+| Hapus baris work order | Bisa | Tidak bisa |
+| Tambah / edit komponen | Tambah nonaktif, field terkunci per baris | Seluruh tabel terkunci |
+| Save dari tab yang dibuka sebelum MO Done | Baris terhapus | Tabel tidak ikut disimpan |
+
+- File: `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` (`isClosed()` pada repeater komponen dan work order).
+- Test: `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderClosedTest.php`.
+- Koreksi setelah Done menunggu Adjust Output (ERP-61, belum dibuat). Baris yang terlanjur terhapus tidak dipulihkan oleh perbaikan ini.
 
 ---
 

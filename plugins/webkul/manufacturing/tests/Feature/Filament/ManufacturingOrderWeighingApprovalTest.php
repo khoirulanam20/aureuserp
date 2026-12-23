@@ -104,6 +104,53 @@ it('locks the weighed numbers once both supervisors approve and logs each approv
         ->assertFormFieldDisabled('actual_byproducts.byproduct-'.$this->ashByproduct->id.'.to_produce');
 });
 
+it('keeps the numbers locked after confirm until an approval is reopened', function () {
+    $filler = supervisor('fill_weighing');
+    $order = ManufacturingHelper::confirm($this->order);
+
+    $milling = supervisor('approve_weighing_milling');
+    $order->approveWeighing('milling', $milling);
+
+    $component = 'rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id.'.quantity';
+
+    $this->actingAs($filler);
+
+    $staleTab = editOrder($order)
+        ->assertFormFieldEnabled($component)
+        ->assertFormFieldEnabled('quantity_producing')
+        ->set("data.{$component}", 90)
+        ->set('data.quantity_producing', 70);
+
+    $order->approveWeighing('raw_material', supervisor('approve_weighing_raw_material'));
+
+    $this->actingAs($filler);
+
+    $before = (float) $order->rawMaterialMoves()->first()->quantity;
+
+    $staleTab->call('save')->assertHasNoFormErrors();
+
+    editOrder($order)
+        ->assertFormFieldDisabled($component)
+        ->assertFormFieldDisabled('quantity_producing');
+
+    $order->refresh();
+
+    expect((float) $order->rawMaterialMoves()->first()->quantity)->toBe($before)
+        ->and((float) $order->quantity_producing)->toBe(0.0)
+        ->and($order->isWeighingApproved())->toBeTrue();
+
+    $order->revokeWeighing('milling');
+
+    editOrder($order)
+        ->assertFormFieldEnabled($component)
+        ->assertFormFieldEnabled('quantity_producing')
+        ->set("data.{$component}", 90)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $order->rawMaterialMoves()->first()->quantity)->toBe(90.0);
+});
+
 it('keeps the numbers read-only for users without the fill permission', function () {
     supervisor('approve_weighing_raw_material');
 
