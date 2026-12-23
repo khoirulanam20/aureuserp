@@ -660,14 +660,14 @@ Batas susut 25% berlaku dari **arang masuk sampai briket jadi**. Arang masuk ter
 | | Before | After |
 |---|---|---|
 | Susut di form MO ber-toggle | Milling Loss, kg saja | Process Loss, kg + % |
-| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling − Quantity briket, kg + % |
+| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling (bagian yang dipakai MO ini) − Quantity briket, kg + % |
 | Total Loss > batas | — | Banner di atas stepper status (lot, Total Loss, batas, Process Loss) |
 | Save / Produce di atas batas | — | Satu baris note di Chatter MO dengan teks yang sama |
 | Settings → Operations | 3 toggle | + field **Maximum Total Loss** (%) |
 
 ### 5.4 Cara kerja (teknis)
 
-1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = Σ `quantity` raw-material move MO hulu − `quantity` MO ini, % terhadap arang masuk. Batas dibandingkan dengan `>` (25% pas tidak memicu).
+1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = arang masuk bagian MO ini − `quantity` MO ini, % terhadap arang bagian itu (arang bagian MO ini = Σ `quantity` raw-material move MO hulu × To Consume lot ini ÷ hasil MO hulu; lihat bagian 12). Batas dibandingkan dengan `>` (25% pas tidak memicu).
 2. **MO hulu.** `Order::upstreamActualOrder()` mengambil `lot_id` dari move line komponen, lalu mencari MO lain (bukan cancel, BoM ber-toggle) dengan `producing_lot_id` tersebut. Lot dicocokkan per record (bukan nama), sehingga MO briket sendiri (lot briket bernama sama) tidak ikut terhitung.
 3. **Teks peringatan.** `Order::totalLossWarning()` mengembalikan teks atau null; dipakai banner (`Callout`) dan `Order::logTotalLossWarning()` (Chatter, `type = note`).
 4. **Hook.** `EditManufacturingOrder::afterSave()` dan akhir `ProductionRecorder::record()`.
@@ -1079,6 +1079,35 @@ Tombol tambah komponen sudah nonaktif saat MO Done/Cancelled, tetapi tombol hapu
 - Test: `plugins/webkul/manufacturing/tests/Feature/Workflows/ConsumptionEfficiencyTest.php`.
 - Nilai dihitung saat ditampilkan, jadi MO lama ikut benar tanpa migrasi.
 - Batasan: komponen beda kategori satuan (kg dan pcs) tetap dijumlahkan menjadi satu angka, seperti sebelumnya.
+
+---
+
+## 12. Bug — Warning susut MO baru dihitung dari seluruh lot lama
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-23
+
+### 12.1 Masalah
+
+ERP-75 menganggap satu lot dipakai habis oleh satu MO briket. Kalau MO baru ter-reserve sisa lot yang sudah dipakai MO lain, output MO baru dibandingkan dengan **seluruh** arang masuk lot itu, sehingga sisa lot dianggap susut.
+
+### 12.2 Before / After
+
+Contoh: arang 100 → giling 80. MO briket A memakai 70, MO briket B memakai 10 → 9,5.
+
+| MO B | Before | After |
+|---|---|---|
+| Arang masuk | 100 | 100 × 10 ÷ 80 = 12,5 |
+| Total Loss | 90,5 kg (90,5%), banner tampil | 3 kg (24%), tanpa banner |
+
+MO yang memakai seluruh hasil giling: angkanya tidak berubah. Giling yang tidak terpakai (sisa di stok) tidak lagi dihitung sebagai susut.
+
+### 12.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `totalLoss()`: arang masuk dibagi proporsional dengan To Consume |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php` | +2 test |
 
 ---
 

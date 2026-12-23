@@ -1298,7 +1298,8 @@ class Order extends Model
     }
 
     /**
-     * Loss from the upstream order's raw input down to this order's output, for one lot.
+     * Loss from the upstream order's raw input down to this order's output, for the part of the lot this order consumes.
+     * The rest of the lot belongs to other orders or is still in stock, so it is not a loss of this order.
      *
      * ponytail: one level upstream and one UoM (kg); walk further up or convert UoMs if longer chains appear.
      *
@@ -1310,7 +1311,17 @@ class Order extends Model
             return null;
         }
 
-        $input = (float) $upstream->rawMaterialMoves()->sum('quantity');
+        $upstreamOutput = (float) $upstream->quantity;
+
+        if ($upstreamOutput <= 0) {
+            return null;
+        }
+
+        $consumed = (float) $this->rawMaterialMoves()
+            ->whereHas('lines', fn ($query) => $query->where('lot_id', $upstream->producing_lot_id))
+            ->sum('product_uom_qty');
+
+        $input = (float) $upstream->rawMaterialMoves()->sum('quantity') * $consumed / $upstreamOutput;
 
         if ($input <= 0) {
             return null;
