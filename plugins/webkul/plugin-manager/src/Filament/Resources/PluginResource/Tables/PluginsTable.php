@@ -135,6 +135,8 @@ class PluginsTable
 
                                 exec($cmd, $output, $exitCode);
 
+                                Package::resetOpcache();
+
                                 if ($exitCode === 124) {
                                     throw new RuntimeException('Installation timed out after 5 minutes.');
                                 }

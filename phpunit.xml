@@ -50,6 +50,9 @@
         <testsuite name="SecurityFeature">
             <directory>plugins/webkul/security/tests/Feature</directory>
         </testsuite>
+        <testsuite name="PluginManagerFeature">
+            <directory>plugins/webkul/plugin-manager/tests/Feature</directory>
+        </testsuite>
     </testsuites>
     <source>
         <include>

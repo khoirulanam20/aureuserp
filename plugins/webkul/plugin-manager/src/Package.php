@@ -204,6 +204,8 @@ class Package extends BasePackage
         try {
             Artisan::call('optimize:clear');
 
+            static::resetOpcache();
+
             if (app()->isProduction()) {
                 if (app()->runningInConsole()) {
                     static::optimizeInFreshProcess();
@@ -216,12 +218,28 @@ class Package extends BasePackage
                         static::optimizeInFreshProcess();
                     } catch (Throwable $e) {
                         report($e);
+                    } finally {
+                        static::resetOpcache();
                     }
                 });
             }
         } catch (Throwable $e) {
             report($e);
         }
+    }
+
+    /**
+     * Drop the scripts compiled by PHP-FPM so that rebuilt cache files are read again
+     * when `opcache.validate_timestamps` is off. The CLI cannot reach PHP-FPM's opcache,
+     * so this only has an effect inside a web request.
+     */
+    public static function resetOpcache(): void
+    {
+        if (app()->runningInConsole() || ! function_exists('opcache_reset')) {
+            return;
+        }
+
+        opcache_reset();
     }
 
     protected static function optimizeInFreshProcess(): void
