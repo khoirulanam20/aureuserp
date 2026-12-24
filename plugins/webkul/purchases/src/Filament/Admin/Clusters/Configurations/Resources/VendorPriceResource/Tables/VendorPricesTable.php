@@ -20,6 +20,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\VendorResource;
 use Webkul\Purchase\Models\ProductSupplier;
 
 class VendorPricesTable
@@ -95,7 +96,7 @@ class VendorPricesTable
             ->filters([
                 SelectFilter::make('partner_id')
                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.table.filters.vendor'))
-                    ->relationship('partner', 'name')
+                    ->relationship('partner', 'name', fn (Builder $query) => $query->where(VendorResource::onlyVendors()))
                     ->searchable()
                     ->preload()
                     ->multiple(),

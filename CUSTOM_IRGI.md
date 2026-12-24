@@ -1162,6 +1162,46 @@ Belum diubah (modul lain): laporan Aged Payable dan Aged Receivable di Accountin
 
 ---
 
+## 15. Bug — Dropdown vendor berisi staf dan customer, ada duplikat
+
+**Modul:** Purchases → Quotations / Purchase Orders, Purchase Agreements, Vendor Price Lists
+**Tanggal:** 2026-12-24
+
+### 15.1 Masalah
+
+Dropdown vendor mengambil semua partner. Nama staf muncul dua kali karena User dan Employee masing-masing membuat data partner. Selain itu, vendor yang dibuat lewat tombol "+" di form PO tidak ditandai sebagai vendor.
+
+### 15.2 Before / After
+
+Vendor = partner dengan `supplier_rank > 0`, sama seperti halaman daftar Vendor.
+
+| | Before | After |
+|---|---|---|
+| Dropdown vendor di form PO, Agreement, Vendor Price, dan filter Vendor Price | Semua partner | Hanya vendor |
+| Data lama dengan partner bukan vendor | Tampil | Partner yang sudah terpilih tetap tampil di data itu |
+| Vendor baru lewat "+" di form PO | Tidak bertanda vendor | `supplier_rank` = 1 |
+| Vendor lama tanpa tanda | — | Ditandai oleh migrasi bila pernah dipakai di PO, Agreement, atau Vendor Price, kecuali partner staf |
+
+### 15.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../Orders/Resources/VendorResource.php` | `onlyVendors()` |
+| `OrderForm.php`, `PurchaseAgreementForm.php`, `VendorPriceForm.php`, `VendorPricesTable.php` | Memakai `onlyVendors()`; `OrderForm` menandai vendor baru |
+| `plugins/webkul/purchases/database/migrations/2026_12_24_100000_mark_purchased_partners_as_vendors.php` | **Baru**: menandai vendor lama. Tidak bisa di-rollback |
+| `plugins/webkul/purchases/src/PurchaseServiceProvider.php` | Daftarkan migrasi |
+| `plugins/webkul/purchases/tests/Feature/Filament/VendorSelectTest.php` | **Baru**: 7 test |
+
+Deploy: jalankan `php artisan migrate`.
+
+### 15.4 Batasan
+
+- Dua vendor asli dengan nama sama tetap tampil dua-duanya; datanya harus digabung manual.
+- Partner yang dibuat dari Contacts dan belum pernah dipakai di pembelian tidak tampil. Buat vendor dari menu Vendors atau tombol "+".
+- Pilihan penerima di dialog kirim email PO dan API tidak berubah.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

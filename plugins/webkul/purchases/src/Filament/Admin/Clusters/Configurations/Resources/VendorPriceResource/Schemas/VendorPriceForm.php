@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\VendorResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Products\Resources\ProductResource\Pages\ManageVendors;
 use Webkul\Purchase\Models\Product;
 
@@ -26,7 +27,7 @@ class VendorPriceForm
                             ->schema([
                                 Select::make('partner_id')
                                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.form.sections.general.fields.vendor'))
-                                    ->relationship('partner', 'name')
+                                    ->relationship('partner', 'name', fn (Builder $query, $state) => $query->where(VendorResource::onlyVendors($state)))
                                     ->searchable()
                                     ->required()
                                     ->preload(),

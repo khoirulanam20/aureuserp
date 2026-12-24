@@ -2,7 +2,9 @@
 
 namespace Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources;
 
+use Closure;
 use Filament\Resources\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Webkul\Field\Filament\Traits\HasCustomFields;
 use Webkul\Invoice\Filament\Clusters\Vendors\Resources\VendorResource as BaseVendorResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders;
@@ -33,6 +35,16 @@ class VendorResource extends BaseVendorResource
     protected static ?int $navigationSort = 4;
 
     protected static ?string $recordTitleAttribute = 'name';
+
+    /**
+     * Limits a partner dropdown to vendors, keeping the partner already selected on an existing record.
+     */
+    public static function onlyVendors(int|string|null $selected = null): Closure
+    {
+        return fn (Builder $query): Builder => $query
+            ->where('partners_partners.supplier_rank', '>', 0)
+            ->when(filled($selected), fn (Builder $query): Builder => $query->orWhere('partners_partners.id', $selected));
+    }
 
     public static function getNavigationLabel(): string
     {
