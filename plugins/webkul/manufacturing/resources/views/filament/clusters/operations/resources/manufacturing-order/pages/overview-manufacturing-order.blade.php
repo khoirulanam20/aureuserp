@@ -1,6 +1,7 @@
 <x-filament-panels::page>
     @php
         $record = $this->getRecord();
+        $currency = $record->company?->currency?->code;
         $uomName = $this->getOverviewUomName();
         $componentRows = $this->getComponentRows();
         $workOrderRows = $this->getWorkOrderRows();
@@ -52,10 +53,10 @@
                                     {{ __('manufacturing::filament/clusters/operations/resources/manufacturing-order/pages/overview-manufacturing-order.receipt.expected', ['date' => $this->getReceiptDateLabel()]) }}
                                 </td>
                             @endif
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format((float) ($record->product?->cost ?? 0), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalMoCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalBomCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalRealCost(), 2) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money((float) ($record->product?->cost ?? 0), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalMoCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalBomCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalRealCost(), $currency) }}</td>
                         </tr>
 
                         @foreach ($componentRows as $move)
@@ -87,10 +88,10 @@
                                         {{ $this->getComponentReceiptLabel($move) }}
                                     </td>
                                 @endif
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getComponentUnitCost($move), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getComponentTotalCost($move), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getComponentTotalCost($move), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getComponentRealCost($move), 2) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getComponentUnitCost($move), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getComponentTotalCost($move), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getComponentTotalCost($move), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getComponentRealCost($move), $currency) }}</td>
                             </tr>
                         @endforeach
 
@@ -117,10 +118,10 @@
                                 <td class="px-3 py-2 text-sm whitespace-nowrap"></td>
                                 <td class="px-3 py-2 text-sm whitespace-nowrap"></td>
                             @endif
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($workOrderRows->sum(fn ($workOrder) => $this->getWorkOrderUnitCost($workOrder)), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalOperationCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalOperationCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getTotalRealOperationCost(), 2) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($workOrderRows->sum(fn ($workOrder) => $this->getWorkOrderUnitCost($workOrder)), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalOperationCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalOperationCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getTotalRealOperationCost(), $currency) }}</td>
                         </tr>
 
                         @foreach ($workOrderRows as $workOrder)
@@ -148,10 +149,10 @@
                                     <td class="px-3 py-2 text-sm whitespace-nowrap"></td>
                                     <td class="px-3 py-2 text-sm whitespace-nowrap"></td>
                                 @endif
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getWorkOrderUnitCost($workOrder), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getWorkOrderTotalCost($workOrder), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getWorkOrderTotalCost($workOrder), 2) }}</td>
-                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">${{ number_format($this->getWorkOrderRealCost($workOrder), 2) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getWorkOrderUnitCost($workOrder), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getWorkOrderTotalCost($workOrder), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getWorkOrderTotalCost($workOrder), $currency) }}</td>
+                                <td class="px-3 py-2 text-sm whitespace-nowrap text-right">{{ money($this->getWorkOrderRealCost($workOrder), $currency) }}</td>
                             </tr>
                         @endforeach
                     </tbody>
@@ -161,9 +162,9 @@
                             <td colspan="{{ $showInventoryColumns ? 7 : 4 }}" class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">
                                 {{ __('manufacturing::filament/clusters/operations/resources/manufacturing-order/pages/overview-manufacturing-order.table.footer.unit-cost') }}
                             </td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">${{ number_format($this->getUnitCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">${{ number_format($this->getUnitCost(), 2) }}</td>
-                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">${{ number_format($this->getRealUnitCost(), 2) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">{{ money($this->getUnitCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">{{ money($this->getUnitCost(), $currency) }}</td>
+                            <td class="px-3 py-2 text-sm whitespace-nowrap text-right font-semibold text-gray-950 dark:text-white">{{ money($this->getRealUnitCost(), $currency) }}</td>
                         </tr>
                     </tfoot>
                 </table>

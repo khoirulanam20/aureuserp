@@ -1141,6 +1141,27 @@ BoM tanpa toggle tidak berubah: pembandingnya tetap rasio BoM.
 
 ---
 
+## 14. Bug — Overview MO dan BoM menampilkan "$"
+
+**Modul:** Manufacturing → Manufacturing Orders → Overview, Bills of Materials → Overview
+**Tanggal:** 2026-12-24
+
+Simbol `$` tertulis langsung di Blade. Sekarang semua biaya memakai `money()` dengan mata uang perusahaan pada MO/BoM. Kalau perusahaan tidak punya mata uang, dipakai mata uang default sistem. Hanya format tampilan yang berubah, tanpa konversi kurs.
+
+| | Before | After (perusahaan ber-mata uang IDR, bahasa EN) |
+|---|---|---|
+| Biaya 1234 | `$1,234.00` | `IDR 1,234.00` |
+
+| File | Perubahan |
+|---|---|
+| `.../manufacturing-order/pages/overview-manufacturing-order.blade.php` | `money()` |
+| `.../bill-of-material/pages/bill-of-material-overview.blade.php` | `money()` |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/OverviewCurrencyTest.php` | **Baru**: 2 test |
+
+Belum diubah (modul lain): laporan Aged Payable dan Aged Receivable di Accounting juga menulis `$` langsung.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
