@@ -1231,6 +1231,37 @@ Hanya teks yang berubah; alur approval tetap sama.
 
 ---
 
+## 17. Bug — Quantity komponen yang diketik tertimpa saat disimpan bersama Quantity producing
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Edit
+**Tanggal:** 2026-12-25
+**Asal:** ditemukan saat uji manual bug bagian 13, bukan dari tiket QA.
+
+### 17.1 Masalah
+
+Baris komponen disimpan lebih dulu, lalu perubahan Quantity producing menghitung ulang konsumsi dan menimpa angka yang diketik. Tidak ada peringatan, karena hasil hitungan sama dengan To Consume. Akibatnya stok dan Consumption Efficiency bisa salah.
+
+### 17.2 Before / After
+
+Contoh: To Consume 1200, Quantity producing diisi 1000 (penuh), Quantity komponen diketik 1100, lalu Save satu kali.
+
+| | Before | After |
+|---|---|---|
+| Quantity komponen tersimpan | 1200 | 1100 |
+| Komponen yang tidak diketik | Dihitung otomatis | Tetap dihitung otomatis |
+
+Berlaku untuk BoM dengan dan tanpa **Actual quantity**.
+
+### 17.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Mencatat komponen yang diketik |
+| `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php` | `handleRecordUpdate()` mengembalikan angka yang diketik |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +4 test |
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

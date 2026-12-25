@@ -6,6 +6,7 @@ use Filament\Actions\Action;
 use Filament\Actions\ActionGroup;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Webkul\Chatter\Filament\Actions\ChatterAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\CancelAction;
@@ -19,6 +20,7 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\StartAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\UnplanAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\WeighingApprovalAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
+use Webkul\Manufacturing\Models\Move;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
 use Webkul\Support\Traits\RefreshesRecordState;
@@ -61,6 +63,33 @@ class EditManufacturingOrder extends EditRecord
     protected function beforeSave(): void
     {
         $this->weighingBeforeSave = $this->getRecord()->needsWeighingApproval() ? $this->getRecord()->weighingSnapshot() : null;
+    }
+
+    /**
+     * Components whose consumed quantity the user typed since the last save.
+     *
+     * @var array<int, int>
+     */
+    public array $typedComponentIds = [];
+
+    /**
+     * The components are saved before the order, and a changed quantity producing then recalculates them:
+     * put back the quantities the user typed.
+     */
+    protected function handleRecordUpdate(Model $record, array $data): Model
+    {
+        $typedQuantities = $record->rawMaterialMoves()->whereKey($this->typedComponentIds)->pluck('quantity', 'id');
+
+        $record = parent::handleRecordUpdate($record, $data);
+
+        $record->rawMaterialMoves()
+            ->whereKey($typedQuantities->keys())
+            ->get()
+            ->each(fn (Move $move) => $move->update(['quantity' => $typedQuantities[$move->id]]));
+
+        $this->typedComponentIds = [];
+
+        return $record;
     }
 
     protected function afterSave(): void

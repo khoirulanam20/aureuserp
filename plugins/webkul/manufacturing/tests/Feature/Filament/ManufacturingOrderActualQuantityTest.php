@@ -343,3 +343,29 @@ it('does not take more from the lot than it has free', function () {
     expect($order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
         ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(1100.0);
 });
+
+it('keeps the consumed quantity typed together with the quantity producing', function (bool $usesActualQuantity, array $fields, float $consumed) {
+    $order = overweightOrder($this);
+    $this->bom->update(['uses_actual_quantity' => $usesActualQuantity]);
+
+    $page = Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()]);
+
+    foreach ($fields as $field => $value) {
+        $page->set($field === 'consumed'
+            ? 'data.rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id.'.quantity'
+            : 'data.quantity_producing', $value);
+    }
+
+    $page->call('save')->assertHasNoFormErrors();
+
+    $move = $order->refresh()->rawMaterialMoves->first();
+
+    expect((float) $order->quantity_producing)->toBe((float) $fields['producing'])
+        ->and((float) $move->quantity)->toBe($consumed)
+        ->and((float) $move->lines->sum('qty'))->toBe($consumed);
+})->with([
+    'typed after the quantity producing'      => [true, ['producing' => 1000, 'consumed' => 1100], 1100.0],
+    'typed before the quantity producing'     => [true, ['consumed' => 1100, 'producing' => 1000], 1100.0],
+    'typed on a bill of material with ratio'  => [false, ['producing' => 1000, 'consumed' => 1100], 1100.0],
+    'left alone, so it follows the producing' => [true, ['producing' => 500], 600.0],
+]);

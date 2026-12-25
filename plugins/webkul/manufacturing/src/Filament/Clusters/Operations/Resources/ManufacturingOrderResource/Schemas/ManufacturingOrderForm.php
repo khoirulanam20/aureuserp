@@ -37,6 +37,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkCenterWorkingState;
 use Webkul\Manufacturing\Enums\WorkOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\WorkOrderResource;
 use Webkul\Manufacturing\Models\BillOfMaterial;
 use Webkul\Manufacturing\Models\BillOfMaterialLine;
@@ -829,6 +830,11 @@ class ManufacturingOrderForm
                     ->maxValue(99999999999)
                     ->default(0)
                     ->required()
+                    ->afterStateUpdated(function ($record, $livewire): void {
+                        if ($record instanceof Move && $livewire instanceof EditManufacturingOrder) {
+                            $livewire->typedComponentIds[] = $record->id;
+                        }
+                    })
                     ->visible(fn (Get $get): bool => $get('../../state') !== ManufacturingOrderState::DRAFT->value)
                     ->disabled(fn ($record): bool => ! ($record instanceof Move && $record->id) || in_array($record->state, [MoveState::DONE, MoveState::CANCELED]) || static::isWeighingLocked($record->rawMaterialOrder)),
                 // ->suffixAction(fn (Move $record) => static::getMoveLinesAction($record)),
