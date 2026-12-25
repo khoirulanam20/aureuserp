@@ -340,3 +340,26 @@ it('sends a purchaser to the view page after confirming an order over the approv
 
     expect($order->refresh()->state)->toBe(OrderState::TO_APPROVE);
 });
+
+it('names the confirm button and its notification after what happens to the order', function (OrderState $from, bool $approver, string $label, string $title, OrderState $to) {
+    $user = purchaserWithApprovalOn();
+
+    if ($approver) {
+        $user->forceFill(['resource_permission' => PermissionType::GLOBAL])->saveQuietly();
+    }
+
+    $order = PurchaseHelper::order(['state' => $from, 'user_id' => $user->id, 'operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+    PurchaseHelper::line($order, PurchaseHelper::product(), qty: 1500, priceUnit: 30000);
+    PurchaseHelper::compute($order);
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
+        ->assertActionHasLabel(ConfirmAction::class, $label)
+        ->callAction(ConfirmAction::class)
+        ->assertNotified($title);
+
+    expect($order->refresh()->state)->toBe($to);
+})->with([
+    'purchaser sends a draft for approval' => [OrderState::DRAFT, false, 'Confirm Order', 'Order sent for approval', OrderState::TO_APPROVE],
+    'approver approves a waiting order'    => [OrderState::TO_APPROVE, true, 'Approve', 'Order approved', OrderState::PURCHASE],
+    'approver confirms a draft'            => [OrderState::DRAFT, true, 'Confirm Order', 'Order confirmed', OrderState::PURCHASE],
+]);

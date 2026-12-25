@@ -27,18 +27,28 @@ class ConfirmAction extends Action
         parent::setUp();
 
         $this
-            ->label(__('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.label'))
+            ->label(fn (): string => $this->getRecord()->state === OrderState::TO_APPROVE
+                ? __('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.approve-label')
+                : __('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.label'))
             ->requiresConfirmation()
             ->color(fn (): string => $this->getRecord()->state === OrderState::DRAFT ? 'gray' : 'primary')
             ->action(function (Order $record, Component $livewire): void {
                 try {
+                    $wasWaitingForApproval = $record->state === OrderState::TO_APPROVE;
+
                     $record = PurchaseOrder::confirmPurchaseOrder($record);
+
+                    $result = match (true) {
+                        $record->state === OrderState::TO_APPROVE => 'to-approve',
+                        $wasWaitingForApproval                    => 'approved',
+                        default                                   => 'success',
+                    };
 
                     $livewire->updateForm();
 
                     Notification::make()
-                        ->title(__('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.action.notification.success.title'))
-                        ->body(__('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.action.notification.success.body'))
+                        ->title(__("purchases::filament/admin/clusters/orders/resources/order/actions/confirm.action.notification.{$result}.title"))
+                        ->body(__("purchases::filament/admin/clusters/orders/resources/order/actions/confirm.action.notification.{$result}.body"))
                         ->success()
                         ->send();
 

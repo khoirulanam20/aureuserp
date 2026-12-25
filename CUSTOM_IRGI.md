@@ -1202,6 +1202,29 @@ Deploy: jalankan `php artisan migrate`.
 
 ---
 
+## 16. Bug — Notifikasi "Order confirmed" muncul saat PO baru To Approve
+
+**Modul:** Purchases → Quotations / Purchase Orders
+**Tanggal:** 2026-12-25
+
+Tombol dan notifikasi memakai satu teks untuk semua hasil. Sekarang teksnya mengikuti status PO:
+
+| Aksi | Tombol | Notifikasi before | Notifikasi after |
+|---|---|---|---|
+| Draft → To Approve | Confirm Order | Order confirmed | Order sent for approval |
+| To Approve → Purchase Order | Confirm Order → **Approve** | Order confirmed | Order approved |
+| Draft/Sent → Purchase Order | Confirm Order | Order confirmed | Order confirmed |
+
+Hanya teks yang berubah; alur approval tetap sama.
+
+| File | Perubahan |
+|---|---|
+| `.../OrderResource/Actions/ConfirmAction.php` | Label dan notifikasi sesuai status |
+| `plugins/webkul/purchases/resources/lang/{en,ar,es,fr,pt_BR}/.../order/actions/confirm.php` | Key `approve-label`, `to-approve`, `approved` |
+| `plugins/webkul/purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php` | +3 test |
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
