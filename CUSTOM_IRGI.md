@@ -1134,12 +1134,15 @@ BoM tanpa toggle tidak berubah: pembandingnya tetap rasio BoM.
 
 Menaikkan konsumsi (mis. 1100 → 1200) membuat baris tambahan. Untuk BoM ber-toggle, baris itu memakai lot yang sudah ter-reserve selama sisa lotnya cukup. Kalau tidak cukup, tetap ditolak dengan pesan *You need to supply a Lot/Serial Number*.
 
+Lot hasil jadi sebelumnya hanya dibuat kalau Quantity producing masih 0 saat **Produce All** diklik. Kalau diisi manual, produksi ditolak dengan pesan lot yang sama. Sekarang lotnya dibuat saat produksi bila belum ada. Ini berlaku untuk semua produk jadi ber-tracking Lot, termasuk BoM tanpa toggle.
+
 ### 13.3 File terdampak
 
 | File | Perubahan |
 |---|---|
 | `plugins/webkul/manufacturing/src/Models/Order.php` | `getConsumptionIssues()` |
 | `plugins/webkul/manufacturing/src/Models/Move.php` | `buildOverflowLines()` |
+| `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | `ensureProducingLot()` |
 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +5 test |
 
 ---

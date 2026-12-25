@@ -290,15 +290,26 @@ it('still compares with the ratio when the bill of material has no actual quanti
 });
 
 /**
- * A confirmed 1200 kg order with 1000 kg being produced and the consumption lowered to 1100 kg.
+ * Types 1000 kg being produced and then 1100 kg consumed on the edit page, as the operator does.
  */
 function underConsumedOrder(object $test): Order
 {
     $order = overweightOrder($test);
-    $order->setQuantities();
-    $order->refresh()->rawMaterialMoves->first()->update(['quantity' => 1100]);
 
-    return $order->refresh();
+    $consumed = 'data.rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id.'.quantity';
+
+    foreach (['data.quantity_producing' => 1000, $consumed => 1100] as $path => $value) {
+        Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+            ->set($path, $value)
+            ->call('save')
+            ->assertHasNoFormErrors();
+    }
+
+    expect((float) $order->refresh()->quantity_producing)->toBe(1000.0)
+        ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(1100.0)
+        ->and($order->producing_lot_id)->toBeNull();
+
+    return $order;
 }
 
 it('sets the typed quantity from the consumption warning under the same lot', function () {
@@ -312,6 +323,8 @@ it('sets the typed quantity from the consumption warning under the same lot', fu
     expect($order->state)->toBe(ManufacturingOrderState::DONE)
         ->and((float) $move->quantity)->toBe(1200.0)
         ->and($move->lines->pluck('lot.name')->unique()->values()->all())->toBe(['ARANG-001'])
+        ->and($order->producingLot->name)->toBe('ARANG-001')
+        ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(1000.0)
         ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(0.0)
         ->and((float) ProductQuantity::query()->where('product_id', $this->charcoal->id)->sum('reserved_quantity'))->toBe(0.0);
 });
