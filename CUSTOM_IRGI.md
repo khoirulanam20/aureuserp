@@ -1128,16 +1128,19 @@ Contoh: rasio BoM 1000, To Consume diketik 1200, Consumption BoM = Warning atau 
 |---|---|---|
 | Consumed 1200 | Dialog muncul, To Consume 1000 | Tanpa Consumption Warning |
 | Consumed diubah ke 1100 | To Consume 1000 | To Consume 1200 |
-| Set Quantities and Confirm | Konsumsi menjadi 1000 | Konsumsi menjadi 1200 |
+| Set Quantities and Confirm | Konsumsi menjadi 1000 | Konsumsi menjadi 1200 dengan lot yang sama |
 
 BoM tanpa toggle tidak berubah: pembandingnya tetap rasio BoM.
+
+Menaikkan konsumsi (mis. 1100 → 1200) membuat baris tambahan. Untuk BoM ber-toggle, baris itu memakai lot yang sudah ter-reserve selama sisa lotnya cukup. Kalau tidak cukup, tetap ditolak dengan pesan *You need to supply a Lot/Serial Number*.
 
 ### 13.3 File terdampak
 
 | File | Perubahan |
 |---|---|
 | `plugins/webkul/manufacturing/src/Models/Order.php` | `getConsumptionIssues()` |
-| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +3 test |
+| `plugins/webkul/manufacturing/src/Models/Move.php` | `buildOverflowLines()` |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +5 test |
 
 ---
 

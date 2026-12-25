@@ -1,11 +1,13 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Inventory\Models\ProductQuantity;
 use Webkul\Manufacturing\Enums\BillOfMaterialConsumption;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
@@ -285,4 +287,46 @@ it('still compares with the ratio when the bill of material has no actual quanti
     [[, , $consumed, $toConsume]] = $order->refresh()->getConsumptionIssues();
 
     expect($consumed)->toBe(1200.0)->and($toConsume)->toBe(1000.0);
+});
+
+/**
+ * A confirmed 1200 kg order with 1000 kg being produced and the consumption lowered to 1100 kg.
+ */
+function underConsumedOrder(object $test): Order
+{
+    $order = overweightOrder($test);
+    $order->setQuantities();
+    $order->refresh()->rawMaterialMoves->first()->update(['quantity' => 1100]);
+
+    return $order->refresh();
+}
+
+it('sets the typed quantity from the consumption warning under the same lot', function () {
+    $order = underConsumedOrder($this);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction([TestAction::make('done'), TestAction::make('set-quantities')]);
+
+    $move = $order->refresh()->rawMaterialMoves->first();
+
+    expect($order->state)->toBe(ManufacturingOrderState::DONE)
+        ->and((float) $move->quantity)->toBe(1200.0)
+        ->and($move->lines->pluck('lot.name')->unique()->values()->all())->toBe(['ARANG-001'])
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(0.0)
+        ->and((float) ProductQuantity::query()->where('product_id', $this->charcoal->id)->sum('reserved_quantity'))->toBe(0.0);
+});
+
+it('does not take more from the lot than it has free', function () {
+    $order = underConsumedOrder($this);
+
+    ProductQuantity::query()
+        ->where('product_id', $this->charcoal->id)
+        ->where('location_id', $this->stock->id)
+        ->update(['quantity' => 1150]);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction([TestAction::make('done'), TestAction::make('set-quantities')]);
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
+        ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(1100.0);
 });
