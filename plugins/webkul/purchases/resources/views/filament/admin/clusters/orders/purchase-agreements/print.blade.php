@@ -260,13 +260,13 @@
                         @foreach ($record->lines as $item)
                         <tr>
                             <td>{{ $item->product->name }}</td>
-                            <td>{{ number_format($item->qty) }}</td>
+                            <td>{{ format_number($item->qty) }}</td>
 
                             @if (settings(\Webkul\Purchase\Settings\ProductSettings::class)->enable_uom)
                                 <td>{{ $item->product->uom->name }}</td>
                             @endif
 
-                            <td>{{ number_format($item->price_unit, 2) }}</td>
+                            <td>{{ money((float) $item->price_unit, $item->requisition?->currency?->name) }}</td>
                         </tr>
                         @endforeach
                     </tbody>

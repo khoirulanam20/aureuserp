@@ -53,10 +53,12 @@ class SendPOEmailAction extends Action
                     ->default(function () use ($record) {
                         $userName = Auth::user()->name;
 
+                        $amount = money((float) $record->total_amount, $record->currency?->name);
+
                         return <<<MD
 Dear **{$record->partner->name}**
 
-Here is in attachment a purchase order **{$record->name}** amounting to **{$record->total_amount}**.
+Here is in attachment a purchase order **{$record->name}** amounting to **{$amount}**.
 
 The receipt is expected for **{$record->planned_at}**.
 

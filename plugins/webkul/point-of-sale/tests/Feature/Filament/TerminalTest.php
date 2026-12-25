@@ -94,7 +94,7 @@ it('records the counted drawer as the opening balance', function () {
         ->call('confirmOpening');
 
     expect((float) $session->refresh()->cash_balance_start)->toBe(100.0)
-        ->and($session->opening_notes)->toContain('100.00');
+        ->and($session->opening_notes)->toContain(money(100, $this->config->currency?->name));
 });
 
 it('hands the catalogue to the client through the boot payload', function () {

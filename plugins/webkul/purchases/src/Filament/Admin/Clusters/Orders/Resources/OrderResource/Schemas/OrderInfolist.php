@@ -177,15 +177,19 @@ class OrderInfolist
                                         TextEntry::make('name'),
                                         TextEntry::make('planned_at')
                                             ->date(),
-                                        TextEntry::make('product_qty'),
+                                        TextEntry::make('product_qty')
+                                            ->numeric(maxDecimalPlaces: 4),
                                         TextEntry::make('qty_received')
+                                            ->numeric(maxDecimalPlaces: 4)
                                             ->visible(fn ($record): bool => in_array($record?->order->state, [OrderState::PURCHASE, OrderState::DONE])),
                                         TextEntry::make('qty_invoiced')
+                                            ->numeric(maxDecimalPlaces: 4)
                                             ->visible(fn ($record): bool => in_array($record?->order->state, [OrderState::PURCHASE, OrderState::DONE])),
                                         TextEntry::make('uom')
                                             ->formatStateUsing(fn ($state) => $state['name'])
                                             ->visible(OrderResource::getProductSettings()->enable_uom),
                                         TextEntry::make('product_packaging_qty')
+                                            ->numeric(maxDecimalPlaces: 4)
                                             ->visible(OrderResource::getProductSettings()->enable_packagings),
                                         TextEntry::make('productPackaging')
                                             ->formatStateUsing(fn ($state) => $state['name'])
@@ -202,6 +206,7 @@ class OrderInfolist
                                             ->formatStateUsing(fn ($state) => $state['name'])
                                             ->placeholder('-'),
                                         TextEntry::make('discount')
+                                            ->numeric(maxDecimalPlaces: 2)
                                             ->suffix('%'),
                                         TextEntry::make('price_subtotal')
                                             ->label(__('purchases::filament/admin/clusters/orders/resources/order.infolist.tabs.products.repeater.products.entries.amount'))
@@ -250,7 +255,8 @@ class OrderInfolist
                                                 ->tooltip(__('purchases::filament/admin/clusters/orders/resources/order.infolist.tabs.additional.entries.incoterm-tooltip')),
                                             TextEntry::make('freight_amount')
                                                 ->label(__('purchases::filament/admin/clusters/orders/resources/order.infolist.tabs.additional.entries.freight'))
-                                                ->formatStateUsing(fn ($state): string => filled($state) ? number_format((float) $state, 2) : '—'),
+                                                ->money(fn ($record) => $record->currency?->name)
+                                                ->placeholder('—'),
                                         ]),
 
                                         Group::make([

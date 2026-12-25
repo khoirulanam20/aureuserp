@@ -15,6 +15,7 @@ use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResour
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Purchase\Models\Order;
 use Webkul\Purchase\Models\ProductSupplier;
+use Webkul\Support\Models\Currency;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -75,6 +76,31 @@ it('finds a purchase order by searching its number', function () {
     Livewire::test(ListPurchaseOrders::class)
         ->searchTable($order->name)
         ->assertCanSeeTableRecords([$order]);
+});
+
+it('shows amounts and quantities in the Indonesian format', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'view_purchase_purchase::order']);
+
+    $rupiah = Currency::findByCode('IDR');
+
+    $order = purchaseOrderRecord($user->id);
+    $order->update(['operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+
+    $line = PurchaseHelper::line($order->refresh(), PurchaseHelper::product(), qty: 1500, priceUnit: 30000);
+
+    $order->update(['currency_id' => $rupiah->id, 'untaxed_amount' => 45000000, 'total_amount' => 45000000]);
+    $line->update(['currency_id' => $rupiah->id]);
+
+    Livewire::test(ListPurchaseOrders::class)
+        ->assertSee("Rp\u{00a0}45.000.000")
+        ->assertDontSee('45,000,000');
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
+        ->assertOk()
+        ->assertSee("Rp\u{00a0}30.000")
+        ->assertSee('1.500')
+        ->assertDontSee('30,000.00')
+        ->assertDontSee('1500.0000');
 });
 
 it('confirms a draft RFQ into a purchase order through the action', function () {
@@ -260,5 +286,6 @@ it('shows the freight on the purchase order view page', function () {
 
     Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
         ->assertOk()
-        ->assertSee('1,500.00');
+        ->assertSee('1.500')
+        ->assertDontSee('1,500.00');
 });

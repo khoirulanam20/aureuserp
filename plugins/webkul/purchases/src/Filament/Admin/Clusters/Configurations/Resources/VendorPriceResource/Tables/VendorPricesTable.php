@@ -55,13 +55,16 @@ class VendorPricesTable
                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.table.columns.company'))
                     ->sortable(),
                 TextColumn::make('min_qty')
+                    ->numeric(maxDecimalPlaces: 4)
                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.table.columns.quantity'))
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('price')
+                    ->money(fn ($record) => $record->currency?->name)
                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.table.columns.unit-price'))
                     ->sortable(),
                 TextColumn::make('discount')
+                    ->numeric(maxDecimalPlaces: 2)
                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.table.columns.discount'))
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),

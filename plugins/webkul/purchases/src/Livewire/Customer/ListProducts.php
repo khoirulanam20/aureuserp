@@ -37,7 +37,7 @@ class ListProducts extends Component implements HasActions, HasForms, HasTable
                     ->label(__('purchases::filament/customer/clusters/account/resources/order.products.columns.product')),
                 TextColumn::make('product_qty')
                     ->label(__('purchases::filament/customer/clusters/account/resources/order.products.columns.quantity'))
-                    ->formatStateUsing(fn (string $state): string => $state.' Units'),
+                    ->formatStateUsing(fn (string $state): string => format_number($state).' Units'),
                 TextColumn::make('price_unit')
                     ->label(__('purchases::filament/customer/clusters/account/resources/order.products.columns.unit-price'))
                     ->money(fn (OrderLine $record) => $record->currency->code),
@@ -46,6 +46,7 @@ class ListProducts extends Component implements HasActions, HasForms, HasTable
                     ->badge()
                     ->placeholder('—'),
                 TextColumn::make('discount')
+                    ->numeric(maxDecimalPlaces: 2)
                     ->label(__('purchases::filament/customer/clusters/account/resources/order.products.columns.discount'))
                     ->suffix('%'),
                 TextColumn::make('price_subtotal')
