@@ -1343,6 +1343,39 @@ MO otomatis dari Sales Order (ERP-59) berstatus Draft. Saat MO Draft diedit (qty
 
 ---
 
+## 20. ERP-98 — Company kosong setelah memilih produk di form BoM
+
+**Modul:** Manufacturing → Products → Bills of Materials (Create / Edit), Products → tab Bills of Materials
+**Tanggal:** 2026-12-26
+
+### 20.1 Penyebab
+
+Produk yang dipakai bersama antar-company tidak punya Company. Saat produk itu dipilih, nilai kosongnya menimpa Company di form BoM.
+
+### 20.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| Pilih produk/varian tanpa Company | Company di form menjadi kosong, BoM gagal disimpan | Company di form tetap terisi |
+| Pilih produk/varian yang punya Company | Company mengikuti produk | Sama (tidak berubah) |
+| Create BoM dari halaman produk tanpa Company | Company kosong | Terisi company aktif |
+
+### 20.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../BillsOfMaterialResource/Schemas/BillOfMaterialForm.php` | Company form dipertahankan bila produk/varian tidak punya Company |
+| `.../ProductResource/Pages/ManageBillsOfMaterials.php` | Company default ke company aktif |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/BillOfMaterialCompanyTest.php` | 3 test (baru) |
+
+### 20.4 Pengujian manual
+
+1. Siapkan produk dengan **Company** kosong.
+2. Buka **Bills of Materials** → **Create**, pastikan Company terisi, lalu pilih produk itu.
+3. Company tetap terisi dan BoM bisa disimpan.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

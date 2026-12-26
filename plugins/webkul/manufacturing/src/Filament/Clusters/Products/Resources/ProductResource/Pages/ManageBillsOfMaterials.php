@@ -49,7 +49,7 @@ class ManageBillsOfMaterials extends ManageRelatedRecords
                         return [
                             'product_id'         => $this->getOwnerRecord()->id,
                             'uom_id'             => $this->getOwnerRecord()->uom_id,
-                            'company_id'         => $this->getOwnerRecord()->company_id,
+                            'company_id'         => $this->getOwnerRecord()->company_id ?? current_company_id(),
                             'quantity'           => 1,
                             'type'               => BillOfMaterialType::NORMAL->value,
                             'ready_to_produce'   => BillOfMaterialReadyToProduce::ALL_AVAILABLE->value,
