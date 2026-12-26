@@ -45,6 +45,12 @@ class QuotationInfolist
                             unset($options[OrderState::SALE->value]);
                         }
 
+                        if ($record->state !== OrderState::TO_APPROVE) {
+                            unset($options[OrderState::TO_APPROVE->value]);
+                        } elseif ($progress = $record->approvalProgressLabel()) {
+                            $options[OrderState::TO_APPROVE->value] = $progress;
+                        }
+
                         return $options;
                     })
                     ->default(OrderState::DRAFT->value),
@@ -305,7 +311,7 @@ class QuotationInfolist
                         Tab::make(__('Optional Products'))
                             ->icon('heroicon-o-arrow-path-rounded-square')
                             ->hidden(fn ($record) => $record->optionalLines->isEmpty()
-                                || ! in_array($record->state, [OrderState::DRAFT, OrderState::SENT]))
+                                || ! in_array($record->state, [OrderState::DRAFT, OrderState::SENT, OrderState::TO_APPROVE]))
                             ->schema([
                                 RepeatableEntry::make('optionalLines')
                                     ->hiddenLabel()

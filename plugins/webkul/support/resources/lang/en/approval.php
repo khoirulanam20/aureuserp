@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'section'       => 'Approval',
     'waiting'       => 'Waiting: :level (:current/:total)',
     'not-your-turn' => 'This document is not waiting for your approval.',
     'still-waiting' => 'This document is still waiting for approval.',

@@ -46,6 +46,7 @@ return [
             'label'        => 'Confirmer',
             'description'  => 'Les devis sélectionnés deviennent des bons de commande.',
             'notification' => ':confirmed devis confirmé(s), :skipped ignoré(s).',
+            'waiting'      => ':waiting envoyé(s) pour approbation.',
         ],
     ],
 ];

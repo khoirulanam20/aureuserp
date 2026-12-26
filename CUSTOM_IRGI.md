@@ -1432,6 +1432,54 @@ SO dan MO dikerjakan di tahap berikutnya dengan trait, tombol, dan field setting
 
 ---
 
+## 22. ERP-66 — Approval berjenjang (tahap 2: Sales Order)
+
+**Modul:** Settings → Sales → Manage Quotation & Order, Sales → Orders → Quotations, CRM → Sales → Quotations
+**Tanggal:** 2026-12-26
+
+Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagian 21).
+
+### 22.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Confirm Quotation | Langsung menjadi Sales Order | Bila approval nyala, menunggu di status baru **To Approve** |
+| Delivery / procurement | Dibuat saat Confirm | Dibuat setelah jenjang terakhir setuju |
+| Setting | Tidak ada | Section **Approval**: toggle dan daftar jenjang, minimal satu bila toggle nyala |
+
+### 22.2 Aturan
+
+- Toggle mati: Confirm langsung menjadi Sales Order, seperti sebelumnya.
+- Ambang dibandingkan dengan total order dalam mata uang company.
+- Quotation yang menunggu tidak bisa diedit atau dikirim ulang lewat **Confirm**, tetapi bisa di-**Cancel**.
+- Reject mengembalikan ke status **Quotation**.
+- Quotation yang menunggu tetap dihitung sebagai quotation di tab daftar, dashboard Sales, dan dashboard tim CRM.
+- Bulk confirm di CRM menyebutkan berapa yang dikonfirmasi dan berapa yang dikirim untuk approval.
+- API: `confirm` mengembalikan `state: to_approve`, `update` ditolak (403) selama menunggu, `cancel` tetap boleh.
+
+### 22.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/sales/src/Enums/OrderState.php` | Status `TO_APPROVE` |
+| `plugins/webkul/sales/src/Services/OrderWorkflow.php`, `SaleManager.php`, `Models/Order.php` | Alur confirm berjenjang |
+| `plugins/webkul/sales/src/Settings/QuotationAndOrderSettings.php`, `.../Pages/ManageQuotationAndOrder.php` | Setting `enable_order_approval` dan `approval_levels` |
+| `.../QuotationResource.php`, `.../QuotationResource/{Actions,Pages,Schemas}` | Tombol, stepper, kunci edit |
+| `plugins/webkul/sales/src/Http/Controllers/API/V1/OrderController.php` | Pesan dan batasan API |
+| `plugins/webkul/crm/src/...` (`ConfirmAction`, `ConfirmQuotationsBulkAction`, `TeamOrderScope`, `TeamDashboard`) | Mengikuti status baru |
+| `plugins/webkul/sales/database/{migrations,settings}/2026_12_27_110000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/sales/tests/Feature/Filament/QuotationApprovalLevelsTest.php` | **Baru**: 7 test |
+
+### 22.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Sales → Manage Quotation & Order**: nyalakan toggle di section **Approval**, isi jenjang, simpan.
+3. Confirm quotation di atas ambang: stepper menampilkan jenjang yang ditunggu dan delivery belum ada.
+4. Setujui dengan user tiap jenjang secara berurutan: status menjadi **Sales Order** dan delivery terbentuk.
+5. Coba **Reject**: kembali ke **Quotation**, alasan ada di Chatter.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

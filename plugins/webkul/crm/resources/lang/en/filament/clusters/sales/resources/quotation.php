@@ -46,6 +46,7 @@ return [
             'label'        => 'Confirm',
             'description'  => 'The selected quotations become sales orders.',
             'notification' => ':confirmed quotation(s) confirmed, :skipped skipped.',
+            'waiting'      => ':waiting sent for approval.',
         ],
     ],
 ];

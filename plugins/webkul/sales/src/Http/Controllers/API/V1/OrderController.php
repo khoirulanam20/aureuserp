@@ -157,6 +157,8 @@ class OrderController extends Controller
 
         Gate::authorize('update', $order);
 
+        abort_if($order->isAwaitingApproval(), 403, 'An order that is waiting for approval cannot be changed.');
+
         $data = $request->validated();
 
         return DB::transaction(function () use ($order, $data) {
@@ -211,7 +213,7 @@ class OrderController extends Controller
         }
 
         return (new OrderResource($order->load(['partner', 'paymentTerm', 'currency', 'priceList', 'lines.product', 'lines.uom'])))
-            ->additional(['message' => 'Order confirmed successfully.']);
+            ->additional(['message' => $order->isAwaitingApproval() ? 'Order sent for approval.' : 'Order confirmed successfully.']);
     }
 
     #[Endpoint('Cancel order', 'Cancel a sale order')]
@@ -226,7 +228,7 @@ class OrderController extends Controller
 
         Gate::authorize('update', $order);
 
-        if (! in_array($order->state, [OrderState::DRAFT, OrderState::SENT, OrderState::SALE], true)) {
+        if (! in_array($order->state, [OrderState::DRAFT, OrderState::SENT, OrderState::TO_APPROVE, OrderState::SALE], true)) {
             return response()->json([
                 'message' => 'Only draft, sent, or sale orders can be canceled.',
             ], 422);

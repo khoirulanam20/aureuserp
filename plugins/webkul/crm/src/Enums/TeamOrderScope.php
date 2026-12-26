@@ -16,7 +16,7 @@ enum TeamOrderScope: string
     public function getFilterRules(): array
     {
         [$constraint, $values] = match ($this) {
-            self::QUOTATIONS   => ['state', [OrderState::DRAFT->value, OrderState::SENT->value]],
+            self::QUOTATIONS   => ['state', [OrderState::DRAFT->value, OrderState::SENT->value, OrderState::TO_APPROVE->value]],
             self::TO_INVOICE   => ['invoice_status', [InvoiceStatus::TO_INVOICE->value]],
             self::SALES_ORDERS => ['state', [OrderState::SALE->value]],
         };

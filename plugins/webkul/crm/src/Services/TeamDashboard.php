@@ -38,7 +38,7 @@ class TeamDashboard
 
         $quotations = Order::query()
             ->whereIn('team_id', $teamIds)
-            ->whereIn('state', [OrderState::DRAFT, OrderState::SENT])
+            ->whereIn('state', [OrderState::DRAFT, OrderState::SENT, OrderState::TO_APPROVE])
             ->selectRaw('team_id, count(*) as quotation_count, sum(amount_untaxed) as quotation_amount')
             ->groupBy('team_id')
             ->get()

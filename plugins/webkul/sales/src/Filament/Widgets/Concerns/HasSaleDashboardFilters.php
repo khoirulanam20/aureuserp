@@ -61,7 +61,7 @@ trait HasSaleDashboardFilters
         $query = Order::query();
 
         return $this->applyFilters($query, $start, $end)
-            ->whereIn($query->qualifyColumn('state'), [OrderState::DRAFT->value, OrderState::SENT->value]);
+            ->whereIn($query->qualifyColumn('state'), [OrderState::DRAFT->value, OrderState::SENT->value, OrderState::TO_APPROVE->value]);
     }
 
     protected function confirmedLines(?Carbon $start = null, ?Carbon $end = null): Builder

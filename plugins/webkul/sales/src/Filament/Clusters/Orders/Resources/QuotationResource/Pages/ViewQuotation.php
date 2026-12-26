@@ -9,6 +9,8 @@ use Webkul\Chatter\Filament\Actions\ChatterAction;
 use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Actions as BaseActions;
+use Webkul\Support\Filament\Actions\ApproveAction;
+use Webkul\Support\Filament\Actions\RejectAction;
 use Webkul\Support\Filament\Concerns\HasRepeatableEntryColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
 
@@ -27,6 +29,8 @@ class ViewQuotation extends ViewRecord
                 ->resource($this->getResource()),
             BaseActions\BackToQuotationAction::make(),
             BaseActions\CancelQuotationAction::make(),
+            ApproveAction::make(),
+            RejectAction::make(),
             BaseActions\ConfirmAction::make(),
             BaseActions\CreateInvoiceAction::make(),
             BaseActions\CreateManufacturingOrdersAction::make(),
@@ -42,5 +46,10 @@ class ViewQuotation extends ViewRecord
                         ->body(__('sales::filament/clusters/orders/resources/quotation/pages/view-quotation.header-actions.notification.delete.body')),
                 ),
         ];
+    }
+
+    public function updateForm(): void
+    {
+        $this->fillForm();
     }
 }

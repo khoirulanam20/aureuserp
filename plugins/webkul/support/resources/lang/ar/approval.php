@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'section'       => 'الموافقة',
     'waiting'       => 'في الانتظار: :level (:current/:total)',
     'not-your-turn' => 'هذا المستند لا ينتظر موافقتك.',
     'still-waiting' => 'لا يزال هذا المستند في انتظار الموافقة.',
