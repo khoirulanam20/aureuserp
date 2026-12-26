@@ -40,6 +40,14 @@ it('formats money in the Indonesian format', function (float $amount, string $cu
     expect(plainSpaces(money($amount, $currency)))->toBe($expected);
 })->with('money amounts');
 
+it('sets rupiah decimals explicitly instead of relying on the ICU default', function (float $amount, string $currency, ?int $expected) {
+    expect(money_decimals($amount, $currency))->toBe($expected);
+})->with([
+    'whole rupiah'    => [45000000.0, 'IDR', 0],
+    'fraction rupiah' => [1234.5, 'IDR', 2],
+    'other currency'  => [1234.5, 'USD', null],
+]);
+
 it('keeps the same format whatever the interface language', function (string $language) {
     app()->setLocale($language);
 

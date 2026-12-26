@@ -616,13 +616,13 @@ test.describe("Sales Flow - Amounts", () => {
         });
 
         await salesPage.expectLineSubtotal(0, "300");
-        await salesPage.expectOrderTotals({ untaxed: "$300.00", total: "$300.00" });
+        await salesPage.expectOrderTotals({ untaxed: "US$300,00", total: "US$300,00" });
 
         await salesPage.confirmQuotation();
 
         const orderRef = salesPage.currentRecordRef();
         await salesPage.gotoOrderEdit(orderRef);
-        await salesPage.expectOrderTotals({ untaxed: "$300.00", total: "$300.00" });
+        await salesPage.expectOrderTotals({ untaxed: "US$300,00", total: "US$300,00" });
     });
 
     /**
@@ -645,13 +645,13 @@ test.describe("Sales Flow - Amounts", () => {
         });
 
         await salesPage.expectLineSubtotal(0, "300");
-        await salesPage.expectOrderTotals({ untaxed: "$300.00", tax: "$45.00", total: "$345.00" });
+        await salesPage.expectOrderTotals({ untaxed: "US$300,00", tax: "US$45,00", total: "US$345,00" });
 
         await salesPage.confirmQuotation();
 
         const orderRef = salesPage.currentRecordRef();
         await salesPage.gotoOrderEdit(orderRef);
-        await salesPage.expectOrderTotals({ untaxed: "$300.00", tax: "$45.00", total: "$345.00" });
+        await salesPage.expectOrderTotals({ untaxed: "US$300,00", tax: "US$45,00", total: "US$345,00" });
     });
 });
 

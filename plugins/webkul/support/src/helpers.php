@@ -80,7 +80,8 @@ if (! function_exists('number_locale')) {
 
 if (! function_exists('money_decimals')) {
     /**
-     * Rupiah amounts only show decimals when they have a fraction, other currencies use their own default (null).
+     * Rupiah amounts show two decimals only when they have a fraction, whatever the ICU version defaults to.
+     * Other currencies use their own default (null).
      */
     function money_decimals(float $amount, string $currency): ?int
     {
@@ -90,7 +91,7 @@ if (! function_exists('money_decimals')) {
 
         $rounded = round($amount, 2);
 
-        return $rounded === round($rounded) ? 0 : null;
+        return $rounded === round($rounded) ? 0 : 2;
     }
 }
 
