@@ -111,6 +111,63 @@ it('creates a quotation through the create form', function () {
     expect(Order::query()->where('partner_id', $partner->id)->exists())->toBeTrue();
 });
 
+it('compares the expiration with the quotation date when creating a quotation', function (int $days, bool $accepted) {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'create_sale_quotation']);
+
+    $partner = SaleHelper::partner();
+
+    $page = Livewire::test(CreateQuotation::class)
+        ->fillForm([
+            'partner_id'      => $partner->id,
+            'date_order'      => now()->setTime(15, 0),
+            'validity_date'   => now()->startOfDay()->addDays($days),
+            'payment_term_id' => PaymentTerm::query()->value('id'),
+        ])
+        ->call('create');
+
+    $accepted ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(['validity_date']);
+
+    expect(Order::query()->where('partner_id', $partner->id)->exists())->toBe($accepted);
+})->with([
+    'ten days before' => [-10, false],
+    'the day before'  => [-1, false],
+    'the same day'    => [0, true],
+    'the day after'   => [1, true],
+]);
+
+it('compares the expiration with the quotation date when editing a quotation', function (?string $expiration, string $quotationDate, bool $accepted) {
+    $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);
+
+    $quotation = quotationRecord($user->id);
+    $quotation->update(['date_order' => '2026-12-01', 'validity_date' => $expiration, 'payment_term_id' => PaymentTerm::query()->value('id')]);
+
+    $page = Livewire::test(EditQuotation::class, ['record' => $quotation->id])
+        ->assertFormFieldVisible('validity_date')
+        ->fillForm(['date_order' => $quotationDate])
+        ->call('save');
+
+    $accepted ? $page->assertHasNoFormErrors() : $page->assertHasFormErrors(['validity_date']);
+
+    expect($quotation->refresh()->date_order->toDateString())->toBe($accepted ? $quotationDate : '2026-12-01');
+})->with([
+    'moved past the expiration'     => ['2026-12-20', '2026-12-26', false],
+    'moved within the expiration'   => ['2026-12-20', '2026-12-10', true],
+    'quotation without expiration'  => [null, '2026-12-26', true],
+]);
+
+it('still saves a confirmed order whose expiration is before the order date', function () {
+    $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);
+
+    $order = quotationRecord($user->id);
+    SaleHelper::confirm($order);
+    $order->refresh()->update(['date_order' => '2026-12-26', 'validity_date' => '2026-12-16', 'payment_term_id' => PaymentTerm::query()->value('id')]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->assertFormFieldDisabled('validity_date')
+        ->call('save')
+        ->assertHasNoFormErrors();
+});
+
 it('requires a customer to create a quotation', function () {
     FilamentHelper::actingAs(['view_any_sale_quotation', 'create_sale_quotation']);
 

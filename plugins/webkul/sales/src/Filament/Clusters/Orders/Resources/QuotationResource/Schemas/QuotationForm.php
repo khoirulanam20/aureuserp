@@ -43,6 +43,7 @@ use Webkul\Sale\Enums\QtyDeliveredMethod;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\CustomerResource;
 use Webkul\Sale\Filament\Clusters\Products\Resources\ProductResource;
 use Webkul\Sale\Livewire\QuotationSummary;
+use Webkul\Sale\Models\Order;
 use Webkul\Sale\Models\Partner;
 use Webkul\Sale\Models\Product;
 use Webkul\Sale\Settings\PriceSettings;
@@ -122,8 +123,12 @@ class QuotationForm
                                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.expiration'))
                                     ->native(false)
                                     ->default(fn (QuotationAndOrderSettings $settings) => now()->addDays($settings->default_quotation_validity))
-                                    ->required()
-                                    ->hidden(fn ($record) => $record)
+                                    ->required(fn ($record): bool => ! $record)
+                                    ->rule(fn (Get $get): \Closure => function (string $attribute, $value, \Closure $fail) use ($get): void {
+                                        if (Order::expiresBeforeOrder($value, $get('date_order'))) {
+                                            $fail(__('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.expiration-too-early'));
+                                        }
+                                    }, fn (DatePicker $component): bool => ! $component->isDisabled())
                                     ->disabled(fn ($record): bool => $record?->locked || in_array($record?->state, [OrderState::SALE, OrderState::CANCEL])),
                                 DatePicker::make('date_order')
                                     ->label(function ($record) {

@@ -5,6 +5,7 @@ namespace Webkul\Sale\Http\Requests;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Webkul\Product\Models\Product;
+use Webkul\Sale\Models\Order;
 use Webkul\Support\Rules\WithinAllowedCompanies;
 
 class OrderRequest extends FormRequest
@@ -69,6 +70,8 @@ class OrderRequest extends FormRequest
     public function withValidator($validator): void
     {
         $validator->after(function ($validator) {
+            $this->validateExpiration($validator);
+
             $lines = $this->input('lines', []);
             $productIds = collect($lines)->pluck('product_id')->filter()->unique();
 
@@ -92,6 +95,22 @@ class OrderRequest extends FormRequest
                 }
             }
         });
+    }
+
+    /**
+     * An update may send only one of the two dates; the other one is then the date already on the order.
+     */
+    protected function validateExpiration($validator): void
+    {
+        if ($validator->errors()->hasAny(['validity_date', 'date_order']) || ! $this->hasAny(['validity_date', 'date_order'])) {
+            return;
+        }
+
+        $order = $this->route('order') ? Order::find($this->route('order')) : null;
+
+        if (Order::expiresBeforeOrder($this->input('validity_date', $order?->validity_date), $this->input('date_order', $order?->date_order))) {
+            $validator->errors()->add('validity_date', __('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.expiration-too-early'));
+        }
     }
 
     /**

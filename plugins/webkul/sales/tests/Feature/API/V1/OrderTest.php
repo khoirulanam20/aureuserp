@@ -354,3 +354,32 @@ it('rejects cancelling an order whose goods were delivered', function () {
 
     expect($order->refresh()->state)->toBe(OrderState::SALE);
 });
+
+it('rejects an order that expires before its order date', function () {
+    actingAsSalesOrderApiUser(['create_sale_order']);
+
+    $payload = salesOrderPayload(lineCount: 1, overrides: ['date_order' => '2026-12-26', 'validity_date' => '2026-12-16']);
+
+    $this->postJson(salesOrderRoute('store'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['validity_date']);
+
+    $this->postJson(salesOrderRoute('store'), [...$payload, 'validity_date' => '2026-12-26'])->assertCreated();
+});
+
+it('compares a single updated date with the one already on the order', function (array $changes, bool $accepted) {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::DRAFT, 'date_order' => '2026-12-10', 'validity_date' => '2026-12-20']);
+
+    $response = $this->patchJson(salesOrderRoute('update', $order), $changes);
+
+    $accepted
+        ? $response->assertOk()
+        : $response->assertUnprocessable()->assertJsonValidationErrors(['validity_date']);
+})->with([
+    'expiration too early'    => [['validity_date' => '2026-12-09'], false],
+    'order date too late'     => [['date_order' => '2026-12-21'], false],
+    'expiration removed'      => [['validity_date' => null], true],
+    'expiration on order day' => [['validity_date' => '2026-12-10'], true],
+]);
