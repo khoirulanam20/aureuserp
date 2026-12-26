@@ -44,7 +44,7 @@ beforeEach(function () {
 });
 
 /**
- * Confirms an order for 10 pieces that needs 50 of the component.
+ * Confirms an order for 10 pieces that needs 50 of the component, scheduled now so a later order loses its reservation first.
  */
 function shortageOrder(object $test, $component, BillOfMaterialConsumption $consumption): Order
 {
@@ -52,7 +52,9 @@ function shortageOrder(object $test, $component, BillOfMaterialConsumption $cons
 
     $order = ManufacturingHelper::order($test->warehouse, $test->finished, $bom, 10);
 
-    ManufacturingHelper::confirm($order);
+    $order->rawMaterialMoves()->update(['scheduled_at' => now()]);
+
+    ManufacturingHelper::confirm($order->refresh());
 
     return $order->refresh();
 }
