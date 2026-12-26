@@ -21,6 +21,13 @@ class DoneAction extends Action
 {
     protected bool|Closure $hasDatabaseTransactions = true;
 
+    /**
+     * Issues the order would have once prepared, computed without saving anything.
+     *
+     * @var array{consumption: array, quantity: array}|null
+     */
+    protected ?array $preview = null;
+
     public static function getDefaultName(): ?string
     {
         return 'manufacturing.order.done';
@@ -45,28 +52,8 @@ class DoneAction extends Action
             ->modal(fn (Order $record) => $this->hasAnyCondition($record))
             ->mountUsing(function (Order $record, Schema $form): void {
                 try {
-                    DB::transaction(function () use ($record): void {
-                        $record->checkSnUniqueness();
-
-                        if (! float_is_zero($record->quantity_producing, precisionRounding: $record->uom->rounding)) {
-                            $record->rawMaterialMoves
-                                ->filter(fn ($move) => $move->manual_consumption && ! $move->is_picked)
-                                ->each(fn ($move) => $move->update(['is_picked' => true]));
-                        } else {
-                            if ($record->autoProductionChecks()) {
-                                $record->setQuantities();
-                            } else {
-                                // return $record->actionMassProduce();
-                            }
-                        }
-
-                        $record->refresh();
-
-                        $record->assertComponentsInStock();
-                    });
+                    $this->preview = $this->computePreview($record);
                 } catch (Throwable $e) {
-                    $record->refresh();
-
                     Notification::make()
                         ->danger()
                         ->body($e->getMessage())
@@ -89,6 +76,86 @@ class DoneAction extends Action
                 ManufacturingOrderState::PROGRESS,
                 ManufacturingOrderState::TO_CLOSE,
             ]));
+    }
+
+    /**
+     * Fill the quantities to produce and consume, as Produce needs them before completing the order.
+     */
+    private function prepare(Order $record): void
+    {
+        $record->checkSnUniqueness();
+
+        if (! float_is_zero($record->quantity_producing, precisionRounding: $record->uom->rounding)) {
+            $record->rawMaterialMoves
+                ->filter(fn ($move) => $move->manual_consumption && ! $move->is_picked)
+                ->each(fn ($move) => $move->update(['is_picked' => true]));
+        } elseif ($record->autoProductionChecks()) {
+            $record->setQuantities();
+        }
+
+        $record->refresh();
+
+        $record->assertComponentsInStock();
+    }
+
+    /**
+     * Prepare a copy of the order and roll it back, so opening or cancelling the dialog never changes the order.
+     *
+     * @return array{consumption: array, quantity: array}
+     */
+    private function computePreview(Order $record): array
+    {
+        $copy = $record->fresh();
+
+        DB::beginTransaction();
+
+        try {
+            $this->prepare($copy);
+
+            return $this->collectIssues($copy);
+        } finally {
+            DB::rollBack();
+        }
+    }
+
+    /**
+     * @return array{consumption: array, quantity: array}
+     */
+    private function getIssues(Order $record): array
+    {
+        if ($this->preview !== null) {
+            return $this->preview;
+        }
+
+        if (! $this->isDialogOpen($record)) {
+            return $this->collectIssues($record);
+        }
+
+        try {
+            return $this->preview = $this->computePreview($record);
+        } catch (Throwable) {
+            return $this->preview = $this->collectIssues($record);
+        }
+    }
+
+    /**
+     * @return array{consumption: array, quantity: array}
+     */
+    private function collectIssues(Order $record): array
+    {
+        return [
+            'consumption' => $record->getConsumptionIssues(),
+            'quantity'    => $record->getQuantityProducedIssues(),
+        ];
+    }
+
+    private function isDialogOpen(Order $record): bool
+    {
+        return in_array($record->state, [
+            ManufacturingOrderState::CONFIRMED,
+            ManufacturingOrderState::PROGRESS,
+            ManufacturingOrderState::TO_CLOSE,
+        ]) && collect($this->getLivewire()->mountedActions ?? [])->contains('name', $this->getName());
     }
 
     private function hasAnyCondition(Order $record): bool
@@ -179,12 +246,12 @@ class DoneAction extends Action
 
     private function hasConsumptionIssues(Order $record): bool
     {
-        return ! empty($record->getConsumptionIssues());
+        return ! empty($this->getIssues($record)['consumption']);
     }
 
     private function hasQuantityIssues(Order $record): bool
     {
-        return ! empty($record->getQuantityProducedIssues());
+        return ! empty($this->getIssues($record)['quantity']);
     }
 
     private function makeConsumedIssuesRepeater(): Repeater
@@ -215,7 +282,7 @@ class DoneAction extends Action
 
     private function getConsumedMovesData(Order $record): array
     {
-        return collect($record->getConsumptionIssues())
+        return collect($this->getIssues($record)['consumption'])
             ->map(fn ($issue) => [
                 'product_name' => $issue[1]->name,
                 'to_consume'   => $issue[3],
@@ -226,10 +293,18 @@ class DoneAction extends Action
             ->all();
     }
 
-    private function executeDone(Order $record, Component $livewire): void
+    private function executeDone(Order $record, Component $livewire, bool $useExpectedQuantities = false): void
     {
         try {
-            ManufacturingFacade::doneManufacturingOrder($record);
+            DB::transaction(function () use ($record, $useExpectedQuantities): void {
+                $this->prepare($record);
+
+                if ($useExpectedQuantities) {
+                    $this->consumeExpectedQuantities($record);
+                }
+
+                ManufacturingFacade::doneManufacturingOrder($record);
+            });
 
             $record->refresh();
 
@@ -241,6 +316,8 @@ class DoneAction extends Action
                 ->body(__('manufacturing::filament/clusters/operations/actions/done.notification.success.body'))
                 ->send();
         } catch (Throwable $e) {
+            $record->refresh();
+
             Notification::make()
                 ->danger()
                 ->body($e->getMessage())
@@ -251,6 +328,11 @@ class DoneAction extends Action
     }
 
     public function setQuantities(Order $record, Component $livewire)
+    {
+        $this->executeDone($record, $livewire, useExpectedQuantities: true);
+    }
+
+    private function consumeExpectedQuantities(Order $record): void
     {
         $consumptionWarningLines = $record->getConsumptionIssues();
 
@@ -269,7 +351,5 @@ class DoneAction extends Action
                 $move->update($values);
             }
         }
-
-        $this->executeDone($record, $livewire);
     }
 }
