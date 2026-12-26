@@ -1376,6 +1376,62 @@ Produk yang dipakai bersama antar-company tidak punya Company. Saat produk itu d
 
 ---
 
+## 21. ERP-66 — Approval berjenjang (tahap 1: Purchase Order)
+
+**Modul:** Settings → Purchase → Manage Orders, Purchase → Orders → Quotations / Purchase Orders
+**Tanggal:** 2026-12-26
+
+SO dan MO dikerjakan di tahap berikutnya dengan trait, tombol, dan field setting yang sama.
+
+### 21.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Jumlah jenjang | Satu | Diatur di setting, berurutan dari atas ke bawah |
+| Penyetuju | Semua user berakses GLOBAL/GROUP | User yang dipilih per jenjang, cukup satu yang setuju |
+| Ambang | Satu **Minimum Amount** | Per jenjang, dalam mata uang company; di bawah ambang jenjang dilewati |
+| Menolak | Cancel | **Reject** dengan alasan, PO kembali ke Draft |
+
+### 21.2 Aturan
+
+- Toggle mati: PO langsung dikonfirmasi. Toggle nyala tanpa jenjang: approval satu tingkat yang lama.
+- **Confirm** mengajukan PO. Approve terakhir langsung menjadikannya Purchase Order dan membuat receipt.
+- Jenjang disalin ke PO saat diajukan. Perubahan setting hanya berlaku untuk pengajuan berikutnya.
+- PO yang menunggu tidak bisa diedit siapa pun. Setelah Reject, pengajuan mulai lagi dari jenjang pertama.
+- Penyetuju yang sedang giliran mendapat activity dan notifikasi. Approve/Reject tercatat di Chatter.
+- Toggle dimatikan saat PO menunggu: tombol **Confirm** muncul lagi dan PO langsung dikonfirmasi.
+
+### 21.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/support/src/Traits/HasApprovalSteps.php` | **Baru**: logika jenjang, dipakai bersama |
+| `plugins/webkul/support/src/Filament/Actions/{ApproveAction,RejectAction}.php` | **Baru**: tombol header |
+| `plugins/webkul/support/src/Filament/Forms/Components/ApprovalLevels.php` | **Baru**: repeater jenjang di setting |
+| `plugins/webkul/support/resources/lang/{en,ar,es,fr,pt_BR}/approval.php` | **Baru**: teks |
+| `plugins/webkul/purchases/src/Services/OrderWorkflow.php`, `Models/Order.php`, `PurchaseOrder.php` | Alur confirm berjenjang |
+| `plugins/webkul/purchases/src/Settings/OrderSettings.php`, `.../Pages/ManageOrders.php` | Setting `approval_levels` |
+| `.../OrderResource/{Actions/ConfirmAction,Pages/EditOrder,Pages/ViewOrder,Schemas/OrderForm,Schemas/OrderInfolist}.php` | Tombol dan stepper |
+| `plugins/webkul/purchases/database/{migrations,settings}/2026_12_27_100000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/purchases/tests/Feature/Filament/PurchaseOrderApprovalLevelsTest.php` | **Baru**: 9 test |
+
+### 21.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Purchase → Manage Orders**: nyalakan **Purchase Order Approval**, tambah jenjang Manager (ambang 0) dan Direktur (ambang 50.000.000), lalu simpan.
+3. Buat PO 60 juta, klik **Confirm Order**: stepper menampilkan "Waiting: Manager (1/2)".
+4. Login sebagai Direktur: **Approve** dan **Reject** belum tampil.
+5. Login sebagai Manager, klik **Approve**: giliran pindah ke Direktur.
+6. Login sebagai Direktur, klik **Approve**: PO menjadi **Purchase Order** dan receipt terbentuk.
+7. Ulangi dengan PO 20 juta: selesai setelah Manager. Coba **Reject**: PO kembali ke Draft, alasan ada di Chatter.
+
+### 21.5 Batasan
+
+- Pilihan penyetuju hanya user berakses GLOBAL/GROUP, dan user itu tetap perlu izin melihat PO. Penyetuju GROUP hanya bisa membuka PO timnya.
+- Bila semua penyetuju sebuah jenjang tidak aktif, Cancel lalu kembalikan ke Draft dan ajukan ulang.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

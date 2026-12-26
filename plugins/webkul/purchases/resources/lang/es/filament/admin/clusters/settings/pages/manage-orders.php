@@ -7,6 +7,7 @@ return [
         'enable-order-approval'                    => 'Aprobación de pedidos de compra',
         'enable-order-approval-helper-text'        => 'Solicitar a los gerentes que aprueben los pedidos por encima de un importe mínimo',
         'min-amount'                               => 'Importe mínimo',
+        'approval-levels-helper-text'              => 'Los niveles aprueban uno tras otro, de arriba abajo. Sin niveles, cualquier gerente aprueba los pedidos por encima del importe mínimo.',
         'enable-lock-confirmed-orders'             => 'Bloquear pedidos confirmados',
         'enable-lock-confirmed-orders-helper-text' => 'Bloquear automáticamente los pedidos confirmados para evitar su edición',
         'enable-purchase-agreements'               => 'Acuerdos de compra',

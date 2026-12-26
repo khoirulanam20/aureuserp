@@ -13,6 +13,8 @@ use Webkul\Purchase\Facades\PurchaseOrder;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Actions as OrderActions;
 use Webkul\Purchase\Models\Order;
+use Webkul\Support\Filament\Actions\ApproveAction;
+use Webkul\Support\Filament\Actions\RejectAction;
 use Webkul\Support\Filament\Concerns\HandlesCrossCompanyException;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
@@ -63,6 +65,8 @@ class EditOrder extends EditRecord
             OrderActions\PrintRFQAction::make(),
             OrderActions\PrintPOAction::make(),
             OrderActions\DraftAction::make(),
+            ApproveAction::make(),
+            RejectAction::make(),
             OrderActions\ConfirmAction::make(),
             OrderActions\ConfirmReceiptDateAction::make(),
             OrderActions\CreateBillAction::make(),

@@ -46,6 +46,11 @@ class PurchaseOrder
         return $this->workflow->confirm($record);
     }
 
+    public function confirmApprovedPurchaseOrder(Order $record): Order
+    {
+        return $this->workflow->confirmApproved($record);
+    }
+
     public function canUserApprove($user): bool
     {
         return $this->workflow->canApprove($user);
