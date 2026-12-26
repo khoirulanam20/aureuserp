@@ -36,6 +36,8 @@ return [
         'serial-number-already-produced'           => 'This serial number for product :product has already been produced',
         'byproduct-serial-number-already-produced' => 'The serial number :number used for byproduct :product has already been produced',
         'component-serial-number-consumed'         => 'The serial number :number used for component :component has already been consumed',
+        'insufficient-component-stock'             => 'Not enough stock to produce this order: :components. Receive the stock or lower the quantity first.',
+        'insufficient-component-stock-item'        => ':component (needs :required :uom, on hand :available :uom)',
         'multiple-component-lots'                  => 'This manufacturing order uses actual quantities and must consume a single lot, but its components use several: :lots',
         'total-loss-warning'                       => 'Lot :lot: total loss :total_loss is above the :limit% limit. Process loss: :process_loss.',
         'weighing-approved'                        => ':role approved the weighing.',

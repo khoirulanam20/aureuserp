@@ -8,6 +8,7 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
+use Illuminate\Support\Facades\DB;
 use Livewire\Component;
 use Throwable;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
@@ -44,22 +45,28 @@ class DoneAction extends Action
             ->modal(fn (Order $record) => $this->hasAnyCondition($record))
             ->mountUsing(function (Order $record, Schema $form): void {
                 try {
-                    $record->checkSnUniqueness();
+                    DB::transaction(function () use ($record): void {
+                        $record->checkSnUniqueness();
 
-                    if (! float_is_zero($record->quantity_producing, precisionRounding: $record->uom->rounding)) {
-                        $record->rawMaterialMoves
-                            ->filter(fn ($move) => $move->manual_consumption && ! $move->is_picked)
-                            ->each(fn ($move) => $move->update(['is_picked' => true]));
-                    } else {
-                        if ($record->autoProductionChecks()) {
-                            $record->setQuantities();
+                        if (! float_is_zero($record->quantity_producing, precisionRounding: $record->uom->rounding)) {
+                            $record->rawMaterialMoves
+                                ->filter(fn ($move) => $move->manual_consumption && ! $move->is_picked)
+                                ->each(fn ($move) => $move->update(['is_picked' => true]));
                         } else {
-                            // return $record->actionMassProduce();
+                            if ($record->autoProductionChecks()) {
+                                $record->setQuantities();
+                            } else {
+                                // return $record->actionMassProduce();
+                            }
                         }
-                    }
 
-                    $record->refresh();
+                        $record->refresh();
+
+                        $record->assertComponentsInStock();
+                    });
                 } catch (Throwable $e) {
+                    $record->refresh();
+
                     Notification::make()
                         ->danger()
                         ->body($e->getMessage())
