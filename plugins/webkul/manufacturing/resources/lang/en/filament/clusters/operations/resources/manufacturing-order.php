@@ -65,6 +65,8 @@ return [
                             'body'  => ':product has no bill of material. Create one first.',
                         ],
                     ],
+                    'create-purchase' => 'Create Purchase',
+                    'on-order'        => 'On order: :quantity :uom (:orders)',
                 ],
             ],
             'work-orders' => [

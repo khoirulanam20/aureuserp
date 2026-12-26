@@ -65,6 +65,8 @@ return [
                             'body'  => ':product no tiene lista de materiales. Cree una primero.',
                         ],
                     ],
+                    'create-purchase' => 'Crear compra',
+                    'on-order'        => 'En pedido: :quantity :uom (:orders)',
                 ],
             ],
             'work-orders' => [

@@ -27,6 +27,7 @@ use Filament\Support\View\Components\InputComponent\WrapperComponent\IconCompone
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Number;
 use Illuminate\View\ComponentAttributeBag;
@@ -51,6 +52,7 @@ use Webkul\Manufacturing\Services\SaleOrderManufacturer;
 use Webkul\PluginManager\Package;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource;
+use Webkul\Purchase\Services\ProcurementPurchaser;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn as RepeaterTableColumn;
@@ -752,6 +754,22 @@ class ManufacturingOrderForm
                             ])
                             ->send();
                     }),
+                Action::make('openPurchase')
+                    ->tooltip(fn (array $arguments, Get $get, $livewire): ?string => static::openPurchaseTooltip(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ))
+                    ->icon('heroicon-m-truck')
+                    ->color('gray')
+                    ->url(fn (array $arguments, Get $get, $livewire): ?string => static::openPurchaseUrl(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ))
+                    ->openUrlInNewTab()
+                    ->visible(fn (array $arguments, Get $get, $livewire): bool => static::openPurchaseTooltip(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ) !== null),
             ])
             ->table(fn ($record) => [
                 RepeaterTableColumn::make('product_id')
@@ -1202,9 +1220,68 @@ class ManufacturingOrderForm
     }
 
     /**
-     * Link to a draft purchase order for the short quantity of a component, when the purchases plugin is installed.
+     * Link to a draft purchase order for the quantity of a component that is short and not on order yet,
+     * when the purchases plugin is installed.
      */
     private static function createPurchaseUrl(?Order $order, mixed $moveId): ?string
+    {
+        $purchase = static::componentPurchase($order, $moveId);
+
+        if (! $purchase || $purchase['to_buy'] <= 0 || static::isMadeInHouse($purchase['move'], $order->company_id)) {
+            return null;
+        }
+
+        return PurchaseOrderResource::getUrl('create', [
+            'product_id' => $purchase['move']->product_id,
+            'qty'        => $purchase['to_buy'],
+            'origin'     => $order->name,
+        ]);
+    }
+
+    /**
+     * A component with its own bill of material and no vendor is manufactured, not bought.
+     */
+    private static function isMadeInHouse(Move $move, ?int $companyId): bool
+    {
+        $hasBillOfMaterial = BillOfMaterial::query()
+            ->whereIn('product_id', array_filter([$move->product_id, $move->product->parent_id]))
+            ->where(fn (Builder $query) => $query->whereNull('company_id')->orWhere('company_id', $companyId))
+            ->exists();
+
+        return $hasBillOfMaterial && ! $move->product->sellers()->exists();
+    }
+
+    private static function openPurchaseUrl(?Order $order, mixed $moveId): ?string
+    {
+        $purchaseOrder = static::componentPurchase($order, $moveId)['lines'][0]->order ?? null;
+
+        return $purchaseOrder && PurchaseOrderResource::canView($purchaseOrder)
+            ? PurchaseOrderResource::getUrl('view', ['record' => $purchaseOrder])
+            : null;
+    }
+
+    private static function openPurchaseTooltip(?Order $order, mixed $moveId): ?string
+    {
+        $purchase = static::componentPurchase($order, $moveId);
+
+        if (! $purchase || $purchase['lines']->isEmpty()) {
+            return null;
+        }
+
+        return __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.on-order', [
+            'quantity' => Number::format($purchase['on_order'], maxPrecision: 4),
+            'uom'      => $purchase['move']->uom->name,
+            'orders'   => $purchase['lines']->pluck('order.name')->unique()->implode(', '),
+        ]);
+    }
+
+    /**
+     * What is on order for a short component and what is left to buy, in the move UoM. Purchases are shared
+     * between the components using the same product, first component first.
+     *
+     * @return array{move: Move, lines: Collection, on_order: float, to_buy: float}|null
+     */
+    private static function componentPurchase(?Order $order, mixed $moveId): ?array
     {
         if (! $order || blank($moveId) || ! Package::isPluginInstalled('purchases')) {
             return null;
@@ -1212,17 +1289,39 @@ class ManufacturingOrderForm
 
         $move = Move::query()->where('raw_material_order_id', $order->id)->find($moveId);
 
-        $quantity = $move?->shortageQuantity() ?? 0;
+        $shortage = $move?->shortageQuantity() ?? 0;
 
-        if ($quantity <= 0) {
+        if ($shortage <= 0) {
             return null;
         }
 
-        return PurchaseOrderResource::getUrl('create', [
-            'product_id' => $move->product_id,
-            'qty'        => $quantity,
-            'origin'     => $order->name,
-        ]);
+        $purchaser = app(ProcurementPurchaser::class);
+
+        $lines = $purchaser->openLines($order->name, [$move->product_id], $order->company_id);
+
+        if ($lines->isEmpty()) {
+            return ['move' => $move, 'lines' => $lines, 'on_order' => 0.0, 'to_buy' => $shortage];
+        }
+
+        $productUom = $move->product->uom;
+
+        $onOrder = (float) $lines->sum(fn ($line) => $purchaser->openQuantity($line));
+
+        $neededBefore = Move::query()
+            ->where('raw_material_order_id', $order->id)
+            ->where('product_id', $move->product_id)
+            ->where('id', '<', $move->id)
+            ->get()
+            ->sum(fn (Move $sibling) => $sibling->uom->computeQuantity($sibling->shortageQuantity(), $productUom, round: false));
+
+        $toBuy = $move->uom->computeQuantity($shortage, $productUom, round: false) - max($onOrder - $neededBefore, 0);
+
+        return [
+            'move'     => $move,
+            'lines'    => $lines,
+            'on_order' => $productUom->computeQuantity($onOrder, $move->uom, roundingMethod: 'HALF-UP'),
+            'to_buy'   => $productUom->computeQuantity(max($toBuy, 0), $move->uom, roundingMethod: 'HALF-UP'),
+        ];
     }
 
     /**

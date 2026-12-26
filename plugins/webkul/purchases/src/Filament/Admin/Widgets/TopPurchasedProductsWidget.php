@@ -73,7 +73,7 @@ class TopPurchasedProductsWidget extends BaseWidget
                 ->html(),
             Tables\Columns\TextColumn::make('total_quantity')
                 ->label(__('purchases::filament/admin/widgets/purchase-dashboard.top-products.columns.quantity'))
-                ->numeric()
+                ->numeric(maxDecimalPlaces: 4)
                 ->alignEnd(),
             Tables\Columns\TextColumn::make('total_value')
                 ->label(__('purchases::filament/admin/widgets/purchase-dashboard.top-products.columns.value'))

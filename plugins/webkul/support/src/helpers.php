@@ -66,28 +66,64 @@ if (! function_exists('db_dialect')) {
     }
 }
 
+if (! function_exists('number_locale')) {
+    /**
+     * The locale money amounts and numbers are formatted in, always with latin digits.
+     */
+    function number_locale(): string
+    {
+        $locale = config('app.number_locale') ?: 'id_ID';
+
+        return str_contains($locale, '-u-nu-') ? $locale : $locale.'-u-nu-latn';
+    }
+}
+
+if (! function_exists('money_decimals')) {
+    /**
+     * Rupiah amounts show two decimals only when they have a fraction, whatever the ICU version defaults to.
+     * Other currencies use their own default (null).
+     */
+    function money_decimals(float $amount, string $currency): ?int
+    {
+        if (strtoupper($currency) !== 'IDR') {
+            return null;
+        }
+
+        $rounded = round($amount, 2);
+
+        return $rounded === round($rounded) ? 0 : 2;
+    }
+}
+
+if (! function_exists('format_number')) {
+    /**
+     * Format a number or quantity: up to $maxPrecision decimals without trailing zeros, or exactly $precision decimals.
+     */
+    function format_number(int|float|string|null $value, ?int $precision = null, int $maxPrecision = 4): string
+    {
+        return Number::format(
+            (float) $value,
+            precision: $precision,
+            maxPrecision: $precision === null ? $maxPrecision : null,
+            locale: number_locale(),
+        );
+    }
+}
+
 if (! function_exists('money')) {
     function money(float|Closure $amount, string|Closure|null $currency = null, int $divideBy = 0, string|Closure|null $locale = null): string
     {
         $amount = $amount instanceof Closure ? $amount() : $amount;
 
-        $currency = $currency instanceof Closure ? $currency() : ($currency ?? default_currency_code());
+        $currency = ($currency instanceof Closure ? $currency() : $currency) ?? default_currency_code();
 
-        $locale = $locale instanceof Closure ? $locale() : ($locale ?? config('app.locale'));
+        $locale = ($locale instanceof Closure ? $locale() : $locale) ?? number_locale();
 
         if ($divideBy > 0) {
             $amount /= $divideBy;
         }
 
-        if (SupportServiceProvider::isRtl()) {
-            return Number::currency($amount, $currency, 'en');
-        }
-
-        if (! str_contains($locale, '-u-nu-')) {
-            $locale .= '-u-nu-latn';
-        }
-
-        return Number::currency($amount, $currency, $locale);
+        return Number::currency($amount, $currency, $locale, money_decimals($amount, $currency));
     }
 
     if (! function_exists('random_color')) {

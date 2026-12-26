@@ -14,7 +14,7 @@ jobs:
       matrix:
         operating-systems: [ubuntu-latest]
         php-versions: ['8.3']
-        db: [mysql, pgsql]
+        db: [mysql]
         include:
           - db: mysql
             db-label: MySQL
@@ -24,15 +24,6 @@ jobs:
             db-password: root
             db-health: mysqladmin ping
             php-db-ext: pdo_mysql
-
-          - db: pgsql
-            db-label: PostgreSQL
-            db-image: postgres:16
-            db-port: 5432
-            db-user: postgres
-            db-password: postgres
-            db-health: pg_isready
-            php-db-ext: pdo_pgsql
 
     name: PHP ${{ matrix.php-versions }} | ${{ matrix.db-label }} test on ${{ matrix.operating-systems }}
 

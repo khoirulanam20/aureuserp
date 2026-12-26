@@ -65,6 +65,8 @@ return [
                             'body'  => ':product n’a pas de nomenclature. Créez-en une d’abord.',
                         ],
                     ],
+                    'create-purchase' => 'Créer un achat',
+                    'on-order'        => 'En commande : :quantity :uom (:orders)',
                 ],
             ],
             'work-orders' => [

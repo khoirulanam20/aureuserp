@@ -53,6 +53,7 @@ class CreateDropship extends CreateRecord
 
         $operationType = OperationType::where('type', Enums\OperationType::DROPSHIP)
             ->where('company_id', current_company_id())
+            ->orderBy('id')
             ->first();
 
         $this->data['operation_type_id'] = $operationType?->id;

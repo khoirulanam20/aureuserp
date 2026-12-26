@@ -3,6 +3,7 @@
 namespace Webkul\Manufacturing\Services;
 
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\OperationState;
 use Webkul\Inventory\Enums\ProductTracking;
@@ -158,21 +159,27 @@ class OrderWorkflow
 
     public function complete(Order $order): void
     {
-        $order->workOrders->each->finish();
+        DB::transaction(function () use ($order): void {
+            $order->workOrders->each->finish();
 
-        app(ProductionRecorder::class)->record($order, cancelBackorder: true);
+            $order->assertOutputWithinInput();
 
-        $order->rawMaterialMoves
-            ->merge($order->finishedMoves)
-            ->filter(fn (Move $move) => ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
-            ->each->update(['state' => MoveState::DONE]);
+            $order->assertComponentsInStock();
 
-        $order->update([
-            'state'       => ManufacturingOrderState::DONE,
-            'is_locked'   => true,
-            'priority'    => '0',
-            'finished_at' => now(),
-        ]);
+            app(ProductionRecorder::class)->record($order, cancelBackorder: true);
+
+            $order->rawMaterialMoves
+                ->merge($order->finishedMoves)
+                ->filter(fn (Move $move) => ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
+                ->each->update(['state' => MoveState::DONE]);
+
+            $order->update([
+                'state'       => ManufacturingOrderState::DONE,
+                'is_locked'   => true,
+                'priority'    => '0',
+                'finished_at' => now(),
+            ]);
+        });
 
         OrderDone::dispatch($order);
     }

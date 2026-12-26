@@ -49,6 +49,7 @@ class VendorPriceInfolist
                                     ->icon('heroicon-o-cube'),
 
                                 TextEntry::make('min_qty')
+                                    ->numeric(maxDecimalPlaces: 4)
                                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.infolist.sections.prices.entries.quantity'))
                                     ->icon('heroicon-o-calculator'),
                                 Group::make()
@@ -77,6 +78,7 @@ class VendorPriceInfolist
                                     ->columns(2),
 
                                 TextEntry::make('discount')
+                                    ->numeric(maxDecimalPlaces: 2)
                                     ->label(__('purchases::filament/admin/clusters/configurations/resources/vendor-price.infolist.sections.prices.entries.discount'))
                                     ->icon('heroicon-o-gift')
                                     ->suffix('%'),

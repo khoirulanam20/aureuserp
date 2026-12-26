@@ -274,9 +274,9 @@
                         @foreach ($record->lines as $item)
                             <tr>
                                 <td>{{ $item->name }}</td>
-                                <td>{{ $item->product_qty.' '.$item->uom->name }}</td>
+                                <td>{{ format_number($item->product_qty).' '.$item->uom->name }}</td>
                                 <td>{{ money($item->price_unit, $record->currency->name) }}</td>
-                                <td>{{ round($item->discount, 2) }}%</td>
+                                <td>{{ format_number($item->discount, maxPrecision: 2) }}%</td>
                                 <td>{{ $item->taxes->pluck('name')->implode(', ') }}</td>
                                 <td>{{ money($item->price_subtotal, $record->currency->name) }}</td>
                             </tr>
