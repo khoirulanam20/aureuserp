@@ -213,10 +213,21 @@ class Move extends Model
         return $this->hasMany(self::class, 'origin_returned_move_id');
     }
 
+    /**
+     * Moves that take goods back from this one. The next step of a multi-step return carries the same link
+     * and moves the same goods on, so it does not count.
+     */
+    public function directReturns(): Collection
+    {
+        return $this->returnedMoves->reject(
+            fn (self $move) => $move->state === MoveState::CANCELED
+                || $move->moveOrigins->contains('origin_returned_move_id', $this->id)
+        );
+    }
+
     public function returnedQuantity(): float
     {
-        return $this->returnedMoves
-            ->reject(fn (self $move) => $move->state === MoveState::CANCELED)
+        return $this->directReturns()
             ->sum(fn (self $move) => $move->uom->computeQuantity($move->product_uom_qty, $this->uom, roundingMethod: 'HALF-UP'));
     }
 

@@ -1,5 +1,6 @@
 <?php
 
+use Webkul\Inventory\Enums\DeliveryStep;
 use Webkul\Inventory\Enums\LocationType;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\OperationState;
@@ -7,6 +8,7 @@ use Webkul\Inventory\Enums\ProcureMethod;
 use Webkul\Inventory\Enums\ReceptionStep;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Operation;
+use Webkul\Inventory\Models\OperationType;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../Helpers/InventoryHelper.php';
@@ -563,4 +565,29 @@ it('skips a storage category location when the incoming quantity exceeds its cap
     $storageLine = storageOperation($this->warehouse)->moves->first()->lines->first();
 
     expect($storageLine->destination_location_id)->toBe($this->stock->id);
+});
+
+it('counts a return once when it goes through the input location', function () {
+    $warehouse = InventoryHelper::warehouse(ReceptionStep::TWO_STEPS, DeliveryStep::ONE_STEP);
+    OperationType::query()->whereKey($warehouse->out_type_id)->update(['return_operation_type_id' => $warehouse->in_type_id]);
+    $product = InventoryHelper::product();
+
+    InventoryHelper::stockUp($product, $warehouse->lotStockLocation, 10);
+
+    $delivery = InventoryHelper::delivery($warehouse, [[$product, 10]]);
+    Inventory::confirmTransfer($delivery);
+    Inventory::completeTransfer($delivery->refresh());
+
+    $move = $delivery->refresh()->moves->first();
+
+    Inventory::completeTransfer(Inventory::createReturn($delivery, [$move->id => 6])->refresh());
+
+    expect($move->refresh()->returnedMoves->count())->toBe(2)
+        ->and($move->returnableQuantity())->toBe(4.0);
+
+    $step = $move->returnedMoves->sortByDesc('id')->first()->operation;
+    Inventory::completeTransfer($step->refresh());
+    Inventory::completeTransfer(Inventory::createReturn($delivery->refresh(), [$move->id => 4])->refresh());
+
+    expect($move->refresh()->returnableQuantity())->toBe(0.0);
 });

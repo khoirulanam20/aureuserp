@@ -353,3 +353,14 @@ it('reserves and delivers a specific lot for a lot-tracked sale', function () {
         ->and($moveLine->lot_id)->toBe($lot->id)
         ->and(InventoryHelper::onHand($product, $this->stock))->toBe(0.0);
 });
+
+it('keeps the delivered quantity when a return above it is refused', function () {
+    $order = SaleHelper::confirmedOrder($this->warehouse, $this->product, 10);
+
+    SaleHelper::deliverChain($order);
+
+    $delivery = SaleHelper::customerDelivery($order)->refresh();
+
+    expect(fn () => Inventory::createReturn($delivery, [$delivery->moves->first()->id => 16]))->toThrow(Exception::class, 'Only 10 Units')
+        ->and((float) $order->refresh()->lines->first()->qty_delivered)->toBe(10.0);
+});

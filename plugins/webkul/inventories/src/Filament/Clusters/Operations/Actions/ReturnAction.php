@@ -19,7 +19,9 @@ use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Enums\OperationState;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\OperationResource;
+use Webkul\Inventory\Models\Move;
 use Webkul\Inventory\Models\Operation;
+use Webkul\Inventory\Services\TransferValidator;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn as RepeaterTableColumn;
 
@@ -87,6 +89,19 @@ class ReturnAction extends Action
                             ->numeric()
                             ->minValue(0)
                             ->required()
+                            ->rule(fn (Get $get): Closure => function (string $attribute, mixed $value, Closure $fail) use ($get): void {
+                                $move = Move::query()->find($get('move_id'));
+
+                                if (! $move) {
+                                    return;
+                                }
+
+                                try {
+                                    app(TransferValidator::class)->assertReturnable($move, (float) $value);
+                                } catch (Throwable $e) {
+                                    $fail($e->getMessage());
+                                }
+                            })
                             ->live(onBlur: true)
                             ->suffix(function (Get $get): mixed {
                                 if ((float) ($get('qty') ?? 0) <= (float) ($get('move_quantity') ?? 0)) {

@@ -296,3 +296,29 @@ it('refuses to open a delivery owned by another company', function () {
     Livewire::test(ViewDelivery::class, ['record' => $delivery->id])
         ->assertNotFound();
 });
+
+it('rejects a return above the delivered quantity in the dialog', function (bool $tracked) {
+    FilamentHelper::actingAs(['view_any_inventory_delivery', 'view_inventory_delivery', 'update_inventory_delivery']);
+
+    $product = $tracked ? InventoryHelper::lotTrackedProduct() : $this->product;
+
+    InventoryHelper::stockUp($product, $this->stock, 200, $tracked ? InventoryHelper::lot($product, 'LOT-RETUR')->id : null);
+
+    $delivery = InventoryHelper::delivery($this->warehouse, [[$product, 50]]);
+    Inventory::confirmTransfer($delivery);
+    Inventory::reserveTransfer($delivery->refresh());
+    Inventory::completeTransfer($delivery->refresh());
+
+    $page = Livewire::test(ViewDelivery::class, ['record' => $delivery->id])->mountAction(OperationActions\ReturnAction::class);
+    $path = 'mountedActions.0.data.return_moves';
+    $path .= '.'.array_key_first($page->get($path)).'.qty';
+
+    $page->set($path, 80)->callMountedAction()->assertHasErrors([$path => 'Only 50 Units of '.$product->name.' can still be returned.']);
+
+    expect($delivery->returns()->count())->toBe(0)
+        ->and(InventoryHelper::onHand($product, $this->stock))->toBe(150.0);
+
+    $page->set($path, 50)->callMountedAction()->assertHasNoErrors();
+
+    expect((float) $delivery->returns()->sole()->moves->sole()->product_uom_qty)->toBe(50.0);
+})->with(['without lot' => false, 'with lot' => true]);
