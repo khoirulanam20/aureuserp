@@ -128,6 +128,7 @@ class AccountServiceProvider extends PackageServiceProvider
                 '2026_07_30_120001_create_partners_partner_company_properties_table',
                 '2026_08_03_130000_seed_accounts_sequences',
                 '2026_12_26_110000_widen_invoice_currency_rate_on_accounts_account_moves_table',
+                '2026_12_26_130000_widen_price_unit_on_accounts_account_move_lines_table',
             ])
             ->runsMigrations()
             ->hasSettings([

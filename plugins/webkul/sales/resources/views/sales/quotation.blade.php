@@ -369,7 +369,7 @@
                                     <td>{{ $item->product->uom->name }}</td>
                                 @endif
 
-                                <td>{{ $record->currency->symbol }} {{ number_format($item->price_unit, $item->price_per_ton !== null ? 4 : 2) }}</td>
+                                <td>{{ $record->currency->symbol }} {{ $item->price_per_ton !== null ? \Illuminate\Support\Number::format((float) $item->price_unit, precision: 4, maxPrecision: 8) : number_format($item->price_unit, 2) }}</td>
 
                                 @if ($record->lines->whereNotNull('price_per_ton')->isNotEmpty())
                                     <td>{{ $item->price_per_ton !== null ? $record->currency->symbol.' '.number_format($item->price_per_ton, 2) : '' }}</td>

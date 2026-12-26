@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
+use Webkul\Account\Enums\InvoicePolicy;
 use Webkul\Account\Models\PaymentTerm;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
@@ -391,6 +392,41 @@ it('fills the unit price per kilogram from the price per ton on a USD line', fun
     $test->set("data.products.$key.price_per_ton", 250)
         ->assertFormSet(["products.$key.price_unit" => 0.25]);
 });
+
+it('keeps the cents of a price per ton in the order and its invoice', function (float $pricePerTon, float $kilograms, float $total) {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'create_sale_quotation', 'update_sale_quotation']);
+
+    $usd = Currency::factory()->create(['name' => 'USD']);
+    $kg = UOM::query()->where('name', 'kg')->firstOrFail();
+    $product = SaleHelper::product(['uom_id' => $kg->id, 'uom_po_id' => $kg->id, 'invoice_policy' => InvoicePolicy::ORDER]);
+
+    $order = SaleHelper::order(['payment_term_id' => PaymentTerm::query()->value('id')]);
+    $order->forceFill(['currency_id' => $usd->id])->saveQuietly();
+    $line = SaleHelper::line($order, $product, qty: $kilograms, priceUnit: 0);
+    $line->forceFill(['product_uom_id' => $kg->id])->saveQuietly();
+
+    $path = 'data.products.record-'.$line->id;
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.price_per_ton", $pricePerTon)
+        ->assertSet("$path.price_subtotal", $total)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $line->refresh()->price_subtotal)->toBe($total)
+        ->and(round((float) $order->refresh()->amount_total, 2))->toBe(round($total, 2));
+
+    SaleHelper::confirm($order);
+
+    $invoice = SaleHelper::createInvoice($order->refresh());
+
+    expect(round((float) $invoice->refresh()->amount_total, 2))->toBe(round($total, 2))
+        ->and((float) $order->lines()->first()->untaxed_amount_to_invoice)->toEqualWithDelta($total, 0.0001);
+})->with([
+    'ERP-125, 26 tons at 412.37' => [412.37, 26000, 10721.62],
+    'part of a ton'              => [412.37, 500, 206.185],
+    'four decimals per ton'      => [412.3725, 26000, 10721.685],
+]);
 
 it('shows the stored currency rate on the quotation form and view page', function () {
     FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'update_sale_quotation']);

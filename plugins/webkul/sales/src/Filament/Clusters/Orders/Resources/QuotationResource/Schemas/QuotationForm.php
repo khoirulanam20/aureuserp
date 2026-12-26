@@ -1317,7 +1317,7 @@ class QuotationForm
 
         $ton = static::tonUomFor($uom);
 
-        return $ton ? round($ton->computePrice((float) $pricePerTon, $uom), 4) : 0.0;
+        return $ton ? round($ton->computePrice((float) $pricePerTon, $uom), 8) : 0.0;
     }
 
     private static function afterPricePerTonUpdated(Set $set, Get $get): void

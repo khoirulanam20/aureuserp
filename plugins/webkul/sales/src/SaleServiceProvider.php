@@ -78,6 +78,7 @@ class SaleServiceProvider extends PackageServiceProvider
                 '2026_12_21_000100_add_price_per_ton_to_sales_order_lines_table',
                 '2026_12_21_000200_widen_currency_rate_on_sales_orders_table',
                 '2026_12_26_100000_mark_sold_partners_as_customers',
+                '2026_12_26_130000_widen_price_unit_on_sales_order_lines_table',
             ])
             ->runsMigrations()
             ->hasSettings([
