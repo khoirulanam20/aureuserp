@@ -199,8 +199,6 @@
 
 <body>
     @php
-        $enableUom = settings(\Webkul\Product\Settings\ProductSettings::class)->enable_uom;
-
         $showDiscount = settings(\Webkul\Sale\Settings\PriceSettings::class)->enable_discount
             && ($record->lines->contains(fn ($line) => (float) $line->discount > 0)
                 || $record->optionalLines->contains(fn ($option) => (float) $option->discount > 0));
@@ -216,28 +214,12 @@
                 <div class="company-info">
                     <div class="company-name">{{ $record->company->name }}</div>
 
-                    @if ($record->company->street1)
-                        <div>
-                            {{ $record->company->street1 }}
-
-                            @if ($record->company->street2)
-                                ,{{ $record->company->street2 }}
-                            @endif
-                        </div>
+                    @if ($street = collect([$record->company->street1, $record->company->street2])->filter()->implode(', '))
+                        <div>{{ $street }}</div>
                     @endif
 
-                    @if ($record->company->city)
-                        <div>
-                            {{ $record->company->city }}
-
-                            @if ($record->company->state)
-                                , {{ $record->company->state->name }}
-                            @endif
-
-                            @if ($record->company->zip)
-                                , {{ $record->company->zip }}
-                            @endif
-                        </div>
+                    @if ($city = collect([$record->company->city, $record->company->state?->name, $record->company->zip])->filter()->implode(', '))
+                        <div>{{ $city }}</div>
                     @endif
 
                     @if ($record->company->country)
@@ -257,28 +239,14 @@
                 <div class="vendor-info">
                     <div class="customer-name">{{ $record->partner->name }}</div>
 
-                    @if ($record->partner->addresses->count())
-                        <div>
-                            @php
-                                $partnerAddress = $record->partner->addresses->first();
-                            @endphp
+                    @if ($partnerAddress = $record->partner->addresses->first())
+                        @if ($street = collect([$partnerAddress->street1, $partnerAddress->street2])->filter()->implode(', '))
+                            <div>{{ $street }}</div>
+                        @endif
 
-                            {{ $partnerAddress->street1 }}
-
-                            @if ($partnerAddress->street2)
-                                ,{{ $partnerAddress->street2 }}
-                            @endif
-                        </div>
-
-                        <div>
-                            {{ $partnerAddress->city }},
-
-                            @if ($partnerAddress->state)
-                                {{ $partnerAddress->state->name }},
-                            @endif
-
-                            {{ $partnerAddress->zip }}
-                        </div>
+                        @if ($city = collect([$partnerAddress->city, $partnerAddress->state?->name, $partnerAddress->zip])->filter()->implode(', '))
+                            <div>{{ $city }}</div>
+                        @endif
 
                         @if ($partnerAddress->country)
                             <div>
@@ -320,14 +288,14 @@
                     @if ($record->date_order)
                         <td width="33%">
                             <strong>{{ __('sales::app.documents.date', ['document' => $title]) }}</strong><br>
-                            {{ $record->date_order }}
+                            {{ $record->date_order->translatedFormat('d F Y') }}
                         </td>
                     @endif
 
                     @if ($record->validity_date)
                         <td width="33%">
                             <strong>{{ __('sales::app.documents.expiration-date') }}</strong><br>
-                            {{ $record->validity_date }}
+                            {{ $record->validity_date->translatedFormat('d F Y') }}
                         </td>
                     @endif
                 </tr>
@@ -340,10 +308,6 @@
                         <tr>
                             <th>{{ __('sales::app.documents.product') }}</th>
                             <th>{{ __('sales::app.documents.quantity') }}</th>
-
-                            @if ($enableUom)
-                                <th>{{ __('sales::app.documents.unit') }}</th>
-                            @endif
 
                             <th>{{ __('sales::app.documents.unit-price') }}</th>
 
@@ -363,11 +327,7 @@
                         @foreach ($record->lines as $item)
                             <tr>
                                 <td>{{ $item->product->name }}</td>
-                                <td>{{ number_format($item->product_uom_qty) }}</td>
-
-                                @if ($enableUom)
-                                    <td>{{ $item->product->uom->name }}</td>
-                                @endif
+                                <td>{{ \Illuminate\Support\Number::format((float) $item->product_qty, maxPrecision: 4) }} {{ ($item->uom ?? $item->product?->uom)?->name }}</td>
 
                                 <td>{{ $record->currency->symbol }} {{ $item->price_per_ton !== null ? \Illuminate\Support\Number::format((float) $item->price_unit, precision: 4, maxPrecision: 8) : number_format($item->price_unit, 2) }}</td>
 
@@ -396,10 +356,6 @@
                             <th>{{ __('sales::app.documents.product') }}</th>
                             <th>{{ __('sales::app.documents.quantity') }}</th>
 
-                            @if ($enableUom)
-                                <th>{{ __('sales::app.documents.unit') }}</th>
-                            @endif
-
                             <th>{{ __('sales::app.documents.unit-price') }}</th>
 
                             @if ($showDiscount)
@@ -418,11 +374,7 @@
 
                             <tr>
                                 <td>{{ filled($option->name) ? $option->name : $option->product->name }}</td>
-                                <td>{{ number_format($option->quantity) }}</td>
-
-                                @if ($enableUom)
-                                    <td>{{ $option->uom?->name ?? $option->product->uom->name }}</td>
-                                @endif
+                                <td>{{ \Illuminate\Support\Number::format((float) $option->quantity, maxPrecision: 4) }} {{ ($option->uom ?? $option->product?->uom)?->name }}</td>
 
                                 <td>{{ $record->currency->symbol }} {{ number_format($option->price_unit, 2) }}</td>
 

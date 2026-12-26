@@ -182,23 +182,13 @@
                 <div style="font-size: 22px; color: #1a4587; margin-bottom: 6px;">{{ $record->company->name }}</div>
 
                 @if ($record->company->partner)
-                    <div>
-                        {{ $record->company->partner->street1 }}
+                    @if ($street = collect([$record->company->partner->street1, $record->company->partner->street2])->filter()->implode(', '))
+                        <div>{{ $street }}</div>
+                    @endif
 
-                        @if ($record->company->partner->street2)
-                            ,{{ $record->company->partner->street2 }}
-                        @endif
-                    </div>
-
-                    <div>
-                        {{ $record->company->partner->city }},
-
-                        @if ($record->company->partner->state)
-                            {{ $record->company->partner->state->name }},
-                        @endif
-
-                        {{ $record->company->partner->zip }}
-                    </div>
+                    @if ($city = collect([$record->company->partner->city, $record->company->partner->state?->name, $record->company->partner->zip])->filter()->implode(', '))
+                        <div>{{ $city }}</div>
+                    @endif
 
                     @if ($record->company->partner->country)
                         <div>
@@ -226,23 +216,13 @@
             <div class="vendor-info">
                 <div style="font-size: 22px; margin-bottom: 6px;">{{ $record->partner->name }}</div>
 
-                <div>
-                    {{ $record->partner->street1 }}
+                @if ($street = collect([$record->partner->street1, $record->partner->street2])->filter()->implode(', '))
+                    <div>{{ $street }}</div>
+                @endif
 
-                    @if ($record->partner->street2)
-                        ,{{ $record->partner->street2 }}
-                    @endif
-                </div>
-
-                <div>
-                    {{ $record->partner->city }},
-
-                    @if ($record->partner->state)
-                        {{ $record->partner->state->name }},
-                    @endif
-
-                    {{ $record->partner->zip }}
-                </div>
+                @if ($city = collect([$record->partner->city, $record->partner->state?->name, $record->partner->zip])->filter()->implode(', '))
+                    <div>{{ $city }}</div>
+                @endif
 
                 @if ($record->partner->country)
                     <div>
@@ -279,7 +259,7 @@
                 @if ($record->invoice_date)
                     <td width="33%">
                         <strong>{{ __('accounts::account-manager.documents.labels.refund-date') }}</strong><br>
-                        {{ $record->invoice_date }}
+                        {{ $record->invoice_date->translatedFormat('d F Y') }}
                     </td>
                 @endif
 
@@ -293,7 +273,7 @@
                 @if ($record->invoice_date_due)
                     <td width="33%">
                         <strong>{{ __('accounts::account-manager.documents.labels.due-date') }}</strong><br>
-                        {{ $record->invoice_date_due?->format('Y-m-d') }}
+                        {{ $record->invoice_date_due->translatedFormat('d F Y') }}
                     </td>
                 @endif
             </tr>
@@ -311,10 +291,6 @@
                         <th>{{ __('accounts::account-manager.documents.labels.product') }}</th>
                         <th class="numeric">{{ __('accounts::account-manager.documents.labels.quantity') }}</th>
 
-                        @if (settings(\Webkul\Product\Settings\ProductSettings::class)->enable_uom)
-                            <th>{{ __('accounts::account-manager.documents.labels.unit') }}</th>
-                        @endif
-
                         <th class="numeric">{{ __('accounts::account-manager.documents.labels.unit-price') }}</th>
 
                         @if ($showDiscount)
@@ -330,11 +306,7 @@
                     @foreach ($record->invoiceLines as $item)
                     <tr>
                         <td>{{ $item->product->name }}</td>
-                        <td class="numeric">{{ number_format($item->quantity) }}</td>
-
-                        @if (settings(\Webkul\Product\Settings\ProductSettings::class)->enable_uom)
-                            <td>{{ $item->product->uom->name }}</td>
-                        @endif
+                        <td class="numeric">{{ format_number($item->quantity) }} {{ ($item->uom ?? $item->product?->uom)?->name }}</td>
 
                         <td class="numeric">{{ money($item->price_unit, $record->currency->name) }}</td>
 
