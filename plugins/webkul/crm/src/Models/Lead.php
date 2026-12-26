@@ -219,21 +219,22 @@ class Lead extends Model
     public function createCustomer(): Partner
     {
         return Partner::query()->create([
-            'account_type' => filled($this->company_name) ? 'company' : 'individual',
-            'sub_type'     => 'partner',
-            'name'         => $this->company_name ?: ($this->contact_name ?: $this->name),
-            'email'        => $this->email,
-            'phone'        => $this->phone,
-            'website'      => $this->website,
-            'job_title'    => filled($this->company_name) ? null : $this->job_title,
-            'street1'      => $this->street1,
-            'street2'      => $this->street2,
-            'city'         => $this->city,
-            'zip'          => $this->zip,
-            'state_id'     => $this->state_id,
-            'country_id'   => $this->country_id,
-            'company_id'   => $this->company_id,
-            'creator_id'   => Auth::id(),
+            'account_type'  => filled($this->company_name) ? 'company' : 'individual',
+            'sub_type'      => 'partner',
+            'name'          => $this->company_name ?: ($this->contact_name ?: $this->name),
+            'email'         => $this->email,
+            'phone'         => $this->phone,
+            'website'       => $this->website,
+            'job_title'     => filled($this->company_name) ? null : $this->job_title,
+            'street1'       => $this->street1,
+            'street2'       => $this->street2,
+            'city'          => $this->city,
+            'zip'           => $this->zip,
+            'state_id'      => $this->state_id,
+            'country_id'    => $this->country_id,
+            'company_id'    => $this->company_id,
+            'creator_id'    => Auth::id(),
+            'customer_rank' => 1,
         ]);
     }
 

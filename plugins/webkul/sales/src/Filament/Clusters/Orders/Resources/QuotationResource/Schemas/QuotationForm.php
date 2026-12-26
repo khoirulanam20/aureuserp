@@ -95,11 +95,14 @@ class QuotationForm
                                                 'name',
                                                 modifyQueryUsing: fn (Builder $query, $state) => $query->orderBy('id')->withTrashed()
                                                     ->where(hide_deleted_unless_selected($state))
+                                                    ->where(CustomerResource::onlyCustomers($state))
                                             )
                                             ->searchable()
                                             ->preload()
                                             ->required()
                                             ->createOptionForm(fn (Schema $schema) => CustomerResource::form($schema))
+                                            ->createOptionAction(fn (Action $action): Action => $action
+                                                ->mutateDataUsing(fn (array $data): array => [...$data, 'customer_rank' => 1]))
                                             ->live()
                                             ->afterStateUpdated(function (Set $set, Get $get, $state) {
                                                 $partner = $state ? Partner::find($state) : null;

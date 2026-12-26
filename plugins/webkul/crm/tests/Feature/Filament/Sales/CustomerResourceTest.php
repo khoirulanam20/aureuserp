@@ -99,7 +99,9 @@ it('creates a contact with the crm contact permissions', function () {
         ->assertHasNoFormErrors()
         ->assertRedirect();
 
-    expect(Partner::query()->where('name', 'Contact created in CRM')->where('email', 'crm-created-contact@example.com')->exists())->toBeTrue();
+    $contact = Partner::query()->where('name', 'Contact created in CRM')->where('email', 'crm-created-contact@example.com')->sole();
+
+    expect((int) $contact->customer_rank)->toBe(1);
 });
 
 it('requires a name to create a contact', function () {
