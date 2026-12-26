@@ -14,11 +14,15 @@ use Webkul\Manufacturing\Enums\BillOfMaterialConsumption;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
+use Webkul\Manufacturing\Models\BillOfMaterial;
 use Webkul\Manufacturing\Models\Lot;
 use Webkul\Manufacturing\Models\Order;
+use Webkul\Manufacturing\Models\Product;
 use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
+use Webkul\Support\Enums\UOMType;
+use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../inventories/tests/Helpers/InventoryHelper.php';
@@ -97,7 +101,7 @@ it('keeps the ratio for a bill of material without actual quantity', function ()
         ->and($component->get('data.actual_byproducts'))->toBeEmpty();
 });
 
-it('does not rescale components when the milled quantity changes', function () {
+it('keeps a typed component when the milled quantity changes', function () {
     $component = millingForm($this);
 
     $key = array_key_first($component->get('data.rawMaterialMoves'));
@@ -107,6 +111,164 @@ it('does not rescale components when the milled quantity changes', function () {
         ->set('data.quantity', 80)
         ->assertSet("data.rawMaterialMoves.{$key}.product_uom_qty", 100)
         ->assertSee('Process Loss');
+});
+
+/**
+ * To Consume per component and To Produce per by-product as shown on the form, keyed by product name.
+ */
+function formWeights(mixed $page): array
+{
+    $components = collect($page->get('data.rawMaterialMoves'))
+        ->mapWithKeys(fn (array $move) => [Product::query()->find($move['product_id'])->name => (float) $move['product_uom_qty']]);
+
+    $byproducts = collect($page->get('data.actual_byproducts'))
+        ->mapWithKeys(fn (array $row) => [$row['product'] => (float) $row['to_produce']]);
+
+    return $components->merge($byproducts)->all();
+}
+
+function componentPath(mixed $page, $product): string
+{
+    $key = collect($page->get('data.rawMaterialMoves'))->search(fn (array $move) => (int) $move['product_id'] === $product->id);
+
+    return "data.rawMaterialMoves.{$key}.product_uom_qty";
+}
+
+/**
+ * Briquette recipe per kg: 1 ground charcoal, 0.015 chemical and 0.05 tapioca.
+ */
+function briquetteBom(object $test): BillOfMaterial
+{
+    $test->briquette = ManufacturingHelper::product(['name' => 'Briket C25', 'tracking' => ProductTracking::LOT]);
+    $test->chemical = ManufacturingHelper::product(['name' => 'Chemical Super']);
+    $test->tapioca = ManufacturingHelper::product(['name' => 'Tapioka']);
+
+    return ManufacturingHelper::bom($test->briquette, [[$test->ground, 1], [$test->chemical, 0.015], [$test->tapioca, 0.05]], [
+        'operation_type_id'    => $test->warehouse->manu_type_id,
+        'uses_actual_quantity' => true,
+    ]);
+}
+
+function briquetteForm(object $test): mixed
+{
+    $bom = briquetteBom($test);
+
+    return Livewire::test(CreateManufacturingOrder::class)
+        ->fillForm(['product_id' => $test->briquette->id, 'bill_of_material_id' => $bom->id]);
+}
+
+it('fills the milling components and by-products from the recipe', function () {
+    $this->bom->lines()->update(['quantity' => 1.2]);
+
+    $page = millingForm($this);
+
+    foreach ([1, 10, 100, 1000] as $typed) {
+        $page->set('data.quantity', $typed);
+    }
+
+    expect(formWeights($page))->toBe(['Arang' => 1200.0, 'Abu' => 100.0, 'Mogolan' => 50.0]);
+
+    $page->call('create')->assertHasNoFormErrors();
+
+    $order = Order::query()->latest('id')->firstOrFail();
+
+    expect((float) $order->rawMaterialMoves->first()->product_uom_qty)->toBe(1200.0)
+        ->and((float) $order->finishedMoves->firstWhere('byproduct_id', $this->ashByproduct->id)->product_uom_qty)->toBe(100.0)
+        ->and((float) $order->finishedMoves->firstWhere('byproduct_id', $this->mogolanByproduct->id)->product_uom_qty)->toBe(50.0);
+});
+
+it('fills every briquette component from the recipe and saves the order', function () {
+    $page = briquetteForm($this)->set('data.quantity', 1000);
+
+    expect(formWeights($page))->toBe(['Hasil Giling' => 1000.0, 'Chemical Super' => 15.0, 'Tapioka' => 50.0]);
+
+    $page->call('create')->assertHasNoFormErrors();
+
+    expect(Order::query()->latest('id')->firstOrFail()->rawMaterialMoves->sum('product_uom_qty'))->toEqual(1065);
+});
+
+it('keeps the typed rows and rescales the others', function () {
+    $page = briquetteForm($this)->set('data.quantity', 1000);
+
+    $page->set(componentPath($page, $this->chemical), 17.5)->set('data.quantity', 2000);
+
+    expect(formWeights($page))->toBe(['Hasil Giling' => 2000.0, 'Chemical Super' => 17.5, 'Tapioka' => 100.0]);
+});
+
+it('keeps a typed number that happens to match the recipe', function () {
+    $page = briquetteForm($this);
+
+    $page->set(componentPath($page, $this->ground), 1000)->set('data.quantity', 1000)->set('data.quantity', 980);
+
+    expect(formWeights($page))->toBe(['Hasil Giling' => 1000.0, 'Chemical Super' => 14.7, 'Tapioka' => 49.0]);
+});
+
+it('keeps a typed by-product and rescales the other one', function () {
+    $page = millingForm($this)->set('data.quantity', 100);
+
+    $page->set('data.actual_byproducts.byproduct-'.$this->ashByproduct->id.'.to_produce', 3)->set('data.quantity', 200);
+
+    expect(formWeights($page))->toBe(['Arang' => 200.0, 'Abu' => 3.0, 'Mogolan' => 10.0]);
+});
+
+it('fills all rows again when the bill of material is replaced', function () {
+    $page = briquetteForm($this)->set('data.quantity', 1000);
+
+    $page->set(componentPath($page, $this->chemical), 17.5);
+
+    $other = ManufacturingHelper::bom($this->briquette, [[$this->ground, 1.1], [$this->chemical, 0.02]], [
+        'operation_type_id'    => $this->warehouse->manu_type_id,
+        'uses_actual_quantity' => true,
+    ]);
+
+    $page->fillForm(['bill_of_material_id' => $other->id])->callMountedAction();
+
+    expect(formWeights($page))->toBe(['Hasil Giling' => 1100.0, 'Chemical Super' => 20.0]);
+
+    $page->set('data.quantity', 2000);
+
+    expect(formWeights($page))->toBe(['Hasil Giling' => 2200.0, 'Chemical Super' => 40.0]);
+});
+
+it('rescales when the unit of measure changes', function () {
+    $page = briquetteForm($this);
+
+    $unit = $this->briquette->uom;
+    $ton = UOM::factory()->create(['category_id' => $unit->category_id, 'type' => UOMType::BIGGER, 'factor' => 0.001, 'name' => 'Ton uji']);
+
+    $page->set('data.quantity', 2)->set('data.uom_id', $ton->id);
+
+    $expected = 2 * $ton->computeQuantity(1, $unit);
+
+    expect($expected)->toBe(2000.0)
+        ->and(formWeights($page))->toBe(['Hasil Giling' => 2000.0, 'Chemical Super' => 30.0, 'Tapioka' => 100.0]);
+
+    $page->set('data.quantity', 3);
+
+    expect(formWeights($page)['Hasil Giling'])->toBe(3000.0);
+});
+
+it('rescales a saved draft but keeps the numbers typed before saving', function () {
+    $page = briquetteForm($this)->set('data.quantity', 1000);
+    $page->set(componentPath($page, $this->chemical), 17.5)->call('create')->assertHasNoFormErrors();
+
+    $order = Order::query()->latest('id')->firstOrFail();
+
+    $edit = Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->set('data.quantity', 500);
+
+    expect(formWeights($edit))->toBe(['Hasil Giling' => 500.0, 'Chemical Super' => 17.5, 'Tapioka' => 25.0]);
+
+    $edit->call('save')->assertHasNoFormErrors();
+
+    expect($order->refresh()->rawMaterialMoves->map(fn ($move) => (float) $move->product_uom_qty)->all())->toBe([500.0, 17.5, 25.0]);
+});
+
+it('does not rescale a confirmed order', function () {
+    $order = confirmedMilling($this);
+
+    $page = Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->set('data.quantity', 500);
+
+    expect((float) collect($page->get('data.rawMaterialMoves'))->first()['product_uom_qty'])->toBe(100.0);
 });
 
 it('stores the weighed quantities, zero included, on the order moves', function () {

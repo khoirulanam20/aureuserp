@@ -570,11 +570,20 @@ class ManufacturingOrderForm
                 ->step('0.0001')
                 ->default(1)
                 ->live(debounce: 300)
-                ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
+                ->afterStateUpdated(function (Set $set, Get $get, ?Order $record, mixed $state, mixed $old): void {
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
                     $product = Product::query()->withTrashed()->find($get('product_id'));
 
                     if ($billOfMaterial?->uses_actual_quantity) {
+                        static::rescaleActualQuantities(
+                            $set,
+                            $get,
+                            $record,
+                            $billOfMaterial,
+                            static::convertOrderQuantityToBillOfMaterialUom($billOfMaterial, (float) ($old ?: 1), $get('uom_id')),
+                            static::convertOrderQuantityToBillOfMaterialUom($billOfMaterial, (float) ($state ?: 1), $get('uom_id')),
+                        );
+
                         return;
                     }
 
@@ -601,10 +610,25 @@ class ManufacturingOrderForm
                 ->preload()
                 ->disabled(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
                 ->live()
-                ->afterStateUpdated(function (Set $set, Get $get, mixed $state): void {
+                ->afterStateUpdated(function (Set $set, Get $get, ?Order $record, mixed $state, mixed $old): void {
                     $billOfMaterial = BillOfMaterial::query()->withTrashed()->find($get('bill_of_material_id'));
 
-                    if (! $billOfMaterial || $billOfMaterial->uses_actual_quantity) {
+                    if (! $billOfMaterial) {
+                        return;
+                    }
+
+                    if ($billOfMaterial->uses_actual_quantity) {
+                        $quantity = (float) ($get('quantity') ?: 1);
+
+                        static::rescaleActualQuantities(
+                            $set,
+                            $get,
+                            $record,
+                            $billOfMaterial,
+                            static::convertOrderQuantityToBillOfMaterialUom($billOfMaterial, $quantity, $old ? (int) $old : null),
+                            static::convertOrderQuantityToBillOfMaterialUom($billOfMaterial, $quantity, $state ? (int) $state : null),
+                        );
+
                         return;
                     }
 
@@ -745,6 +769,8 @@ class ManufacturingOrderForm
                 Hidden::make('operation_type_id')
                     ->default(fn (Get $get): mixed => $get('../../operation_type_id')),
                 Hidden::make('bom_line_id'),
+                Hidden::make('is_quantity_typed')
+                    ->dehydrated(false),
                 Hidden::make('source_location_id')
                     ->default(fn (Get $get): mixed => $get('../../source_location_id')),
                 Hidden::make('display_from')
@@ -823,6 +849,7 @@ class ManufacturingOrderForm
                     ->minValue(0)
                     ->default(0)
                     ->live(onBlur: true)
+                    ->afterStateUpdated(fn (Set $set) => $set('is_quantity_typed', true))
                     ->required()
                     ->suffix(function (Get $get, $record): mixed {
                         if ($record instanceof Move && $record->isAwaitingReservation()) {
@@ -1403,6 +1430,8 @@ class ManufacturingOrderForm
             ])
             ->schema([
                 Hidden::make('byproduct_id'),
+                Hidden::make('is_quantity_typed')
+                    ->dehydrated(false),
                 TextEntry::make('product')
                     ->hiddenLabel(),
                 TextInput::make('to_produce')
@@ -1411,6 +1440,7 @@ class ManufacturingOrderForm
                     ->minValue(0)
                     ->step('0.0001')
                     ->live(onBlur: true)
+                    ->afterStateUpdated(fn (Set $set) => $set('is_quantity_typed', true))
                     ->disabled(fn ($livewire): bool => static::isWeighingLocked($livewire->record ?? null))
                     ->required(),
                 TextEntry::make('uom')
@@ -1441,6 +1471,55 @@ class ManufacturingOrderForm
                 'uom'          => $byproduct->uom?->name,
             ]])
             ->all();
+    }
+
+    /**
+     * Rescale the components and by-products of a draft actual-quantity order to a new output quantity, both given in
+     * the bill of material UoM. Rows typed by the user keep their number: they were typed on this screen, or no longer
+     * match the recipe at the previous quantity.
+     */
+    private static function rescaleActualQuantities(
+        Set $set,
+        Get $get,
+        ?Order $record,
+        BillOfMaterial $billOfMaterial,
+        float $previousQuantity,
+        float $quantity,
+    ): void {
+        if (! static::isEditingActualQuantities($get, $record) || static::isWeighingLocked($record)) {
+            return;
+        }
+
+        $previousMultiplier = $billOfMaterial->getQuantityMultiplier($previousQuantity);
+        $multiplier = $billOfMaterial->getQuantityMultiplier($quantity);
+
+        $followsRecipe = fn (array $row, string $field, float $recipeQuantity): bool => empty($row['is_quantity_typed'])
+            && round(abs((float) ($row[$field] ?? 0) - round($recipeQuantity * $previousMultiplier, 4)), 4) <= 0.0001;
+
+        $bomLinesById = $billOfMaterial->lines()->get()->keyBy('id');
+
+        foreach ($get('rawMaterialMoves') ?? [] as $key => $move) {
+            $line = $bomLinesById->get($move['bom_line_id'] ?? null);
+
+            if (
+                $line
+                && (int) $move['product_id'] === $line->product_id
+                && (int) $move['uom_id'] === $line->uom_id
+                && $followsRecipe($move, 'product_uom_qty', (float) $line->quantity)
+            ) {
+                $set("rawMaterialMoves.{$key}.product_uom_qty", round((float) $line->quantity * $multiplier, 4));
+            }
+        }
+
+        $byproductsById = $billOfMaterial->byproducts()->get()->keyBy('id');
+
+        foreach ($get('actual_byproducts') ?? [] as $key => $row) {
+            $byproduct = $byproductsById->get($row['byproduct_id'] ?? null);
+
+            if ($byproduct && $followsRecipe($row, 'to_produce', (float) $byproduct->quantity)) {
+                $set("actual_byproducts.{$key}.to_produce", round((float) $byproduct->quantity * $multiplier, 4));
+            }
+        }
     }
 
     private static function usesActualQuantity(Get $get): bool
