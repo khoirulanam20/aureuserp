@@ -70,6 +70,7 @@ class PurchaseServiceProvider extends PackageServiceProvider
                 '2026_04_23_043412_add_procurement_group_id_column_in_purchases_order_lines_table_from_purchases',
                 '2026_08_03_130000_seed_purchases_sequences',
                 '2026_12_21_100000_add_freight_amount_to_purchases_orders_table',
+                '2026_12_24_100000_mark_purchased_partners_as_vendors',
             ])
             ->runsMigrations()
             ->hasSettings([

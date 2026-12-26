@@ -51,6 +51,11 @@ class PurchaseOrder
         return $this->workflow->canApprove($user);
     }
 
+    public function isOrderLockedForUser(Order $record, $user): bool
+    {
+        return $this->workflow->isLockedFor($record, $user);
+    }
+
     public function cancelPurchaseOrder(Order $record): Order
     {
         return $this->workflow->cancel($record);

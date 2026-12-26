@@ -4,6 +4,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Manufacturing\Facades\Manufacturing;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Settings\OperationSettings;
@@ -133,4 +135,39 @@ it('logs to chatter when a briquette order above the limit is produced', functio
     ManufacturingHelper::produce($briquette, 70);
 
     expect(totalLossNotes($briquette))->toBe(1);
+});
+
+it('ignores the rest of a lot that other orders consumed', function () {
+    $milling = weighedOrder($this, $this->ground, $this->millingBom, 100, 80);
+    $milling->setQuantities();
+    ManufacturingHelper::produce($milling, 80);
+
+    $first = weighedOrder($this, $this->briquette, $this->briquetteBom, 70, 60);
+    $first->setQuantities();
+    ManufacturingHelper::produce($first, 60);
+
+    $second = weighedOrder($this, $this->briquette, $this->briquetteBom, 10, 9.5);
+
+    expect($second->totalLoss())->toMatchArray(['lot' => 'ARANG-001', 'input' => 12.5, 'loss' => 3.0, 'percent' => 24.0])
+        ->and($second->totalLossWarning())->toBeNull();
+
+    $second->update(['quantity' => 8]);
+
+    expect($second->totalLossWarning())->toContain('total loss 4.5 kg (36%)');
+});
+
+it('shows no total loss on a new order before a lot is reserved', function () {
+    Manufacturing::cancelManufacturingOrder(briquetteOrder($this, 70));
+
+    Livewire::test(CreateManufacturingOrder::class)
+        ->fillForm(['product_id' => $this->briquette->id, 'bill_of_material_id' => $this->briquetteBom->id, 'quantity' => 10])
+        ->assertSee('Process Loss')
+        ->assertDontSee('Total Loss')
+        ->assertDontSee('Total loss above limit');
+
+    $draft = ManufacturingHelper::order($this->warehouse, $this->briquette, $this->briquetteBom, 10);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $draft->getRouteKey()])
+        ->assertDontSee('Total Loss')
+        ->assertDontSee('Total loss above limit');
 });

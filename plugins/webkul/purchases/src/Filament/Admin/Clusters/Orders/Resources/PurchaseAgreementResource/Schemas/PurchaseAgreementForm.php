@@ -21,6 +21,7 @@ use Webkul\Product\Models\Product;
 use Webkul\Purchase\Enums\RequisitionState;
 use Webkul\Purchase\Enums\RequisitionType;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseAgreementResource;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\VendorResource;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn;
 use Webkul\Support\Models\Company;
@@ -48,6 +49,7 @@ class PurchaseAgreementForm
                                         'name',
                                         fn (Builder $query, $state) => $query->withTrashed()
                                             ->where(hide_deleted_unless_selected($state))
+                                            ->where(VendorResource::onlyVendors($state))
                                     )
                                     ->getOptionLabelFromRecordUsing(function ($record): string {
                                         return $record->name.($record->trashed() ? ' (Deleted)' : '');

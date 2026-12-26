@@ -660,14 +660,14 @@ Batas susut 25% berlaku dari **arang masuk sampai briket jadi**. Arang masuk ter
 | | Before | After |
 |---|---|---|
 | Susut di form MO ber-toggle | Milling Loss, kg saja | Process Loss, kg + % |
-| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling − Quantity briket, kg + % |
+| MO briket setelah lot ter-reserve | Tidak ada info susut total | Total Loss = arang masuk MO giling (bagian yang dipakai MO ini) − Quantity briket, kg + % |
 | Total Loss > batas | — | Banner di atas stepper status (lot, Total Loss, batas, Process Loss) |
 | Save / Produce di atas batas | — | Satu baris note di Chatter MO dengan teks yang sama |
 | Settings → Operations | 3 toggle | + field **Maximum Total Loss** (%) |
 
 ### 5.4 Cara kerja (teknis)
 
-1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = Σ `quantity` raw-material move MO hulu − `quantity` MO ini, % terhadap arang masuk. Batas dibandingkan dengan `>` (25% pas tidak memicu).
+1. **Rumus.** Process Loss = Σ To Consume komponen − `quantity`, % terhadap komponen. Total Loss = arang masuk bagian MO ini − `quantity` MO ini, % terhadap arang bagian itu (arang bagian MO ini = Σ `quantity` raw-material move MO hulu × To Consume lot ini ÷ hasil MO hulu; lihat bagian 12). Batas dibandingkan dengan `>` (25% pas tidak memicu).
 2. **MO hulu.** `Order::upstreamActualOrder()` mengambil `lot_id` dari move line komponen, lalu mencari MO lain (bukan cancel, BoM ber-toggle) dengan `producing_lot_id` tersebut. Lot dicocokkan per record (bukan nama), sehingga MO briket sendiri (lot briket bernama sama) tidak ikut terhitung.
 3. **Teks peringatan.** `Order::totalLossWarning()` mengembalikan teks atau null; dipakai banner (`Callout`) dan `Order::logTotalLossWarning()` (Chatter, `type = note`).
 4. **Hook.** `EditManufacturingOrder::afterSave()` dan akhir `ProductionRecorder::record()`.
@@ -739,8 +739,8 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 |---|---|
 | MO mana yang kena | MO dengan BoM ber-toggle **Actual quantity** (bukan Cancel) |
 | Izin | Tiga izin di Role: `fill_weighing` (isi), `approve_weighing_milling` (SPV Giling), `approve_weighing_raw_material` (SPV Bahan Baku). SPV giling: isi + setujui giling. SPV bahan baku: setujui bahan baku |
-| Field yang dikunci | `Quantity`, `To Consume` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
-| Kapan terkunci | Setelah **kedua** persetujuan ada, atau user tidak punya izin isi. Hanya berlaku saat Draft; setelah Confirm field memang sudah terkunci |
+| Field yang dikunci | `Quantity` (termasuk qty producing setelah Confirm), `To Consume` dan `Quantity` komponen (termasuk tambah/hapus baris), `To Produce` by-product |
+| Kapan terkunci | Setelah **kedua** persetujuan ada, di semua status termasuk setelah Confirm. Tanpa izin isi: hanya saat Draft |
 | Satu orang dua tanda | Tidak boleh |
 | Buka persetujuan | Tiap pihak hanya membuka tandanya sendiri. Field terbuka lagi |
 | Angka berubah setelah ada persetujuan | Semua persetujuan dihapus otomatis saat Save + catatan Chatter |
@@ -765,7 +765,7 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 1. **Kolom** `milling_approved_by/at`, `raw_material_approved_by/at` di `manufacturing_orders` (tidak di `$fillable`, diisi lewat `forceFill`, jadi tidak bisa diset dari form).
 2. **Migrasi** yang sama membuat ketiga izin (guard `web`, nama format Shield `fill_weighing_manufacturing_manufacturing::order` dst., supaya tampil di halaman Roles) dan memberikannya ke role default (Admin), supaya admin lama tetap bisa mengisi angka.
 3. **`Order`**: `needsWeighingApproval()`, `isWeighingApproved()`, `canApproveWeighing()`, `canRevokeWeighing()`, `approveWeighing()`, `revokeWeighing()`, `resetWeighingApproval()`, `weighingSnapshot()`.
-4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `product_uom_qty` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
+4. **Form**: `ManufacturingOrderForm::isWeighingLocked()` dipasang di `disabled` field Quantity, `quantity_producing`, `product_uom_qty` dan `quantity` komponen, `to_produce` by-product, dan `addable/deletable` repeater komponen. `applyActualByproductQuantities()` melewati baris tanpa `to_produce` (field disabled tidak ikut terkirim).
 5. **Header**: `WeighingApprovalAction::forSlot('raw_material'|'milling')` di halaman Edit dan View. Yang disetujui adalah angka yang **tersimpan**. Kalau angka timbangan di form berbeda dari yang tersimpan (belum Save), Approve ditolak dengan notifikasi *Save your changes first* dan angka di layar tidak diubah.
 6. **Reset**: `EditManufacturingOrder::beforeSave()` menyimpan `weighingSnapshot()`, `afterSave()` membandingkan dan memanggil `resetWeighingApproval()` bila berbeda.
 
@@ -782,7 +782,7 @@ Sejak ERP-74 angka timbangan diketik manual, dan angka itu menjadi dasar stok se
 | 7 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php`, `ViewManufacturingOrder.php` | Tombol di header; reset saat angka berubah (Edit) |
 | 8 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | `isWeighingLocked()` pada field timbangan |
 | 9 | `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/system.php` + `filament/clusters/operations/actions/weighing-approval.php` | Teks Chatter, nama pihak, modal (file action **baru**) |
-| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 8 test |
+| 10 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderWeighingApprovalTest.php` | **Baru**: 9 test |
 
 ### 6.6 Pengujian
 
@@ -800,6 +800,7 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 | 6 | Confirm tanpa persetujuan | MO Confirmed |
 | 7 | BoM tanpa Actual quantity | Tombol tidak tampil |
 | 8 | Quantity / abu diubah tanpa Save lalu Approve | Ditolak, notifikasi *Save your changes first*, angka di form tetap, belum tersetujui |
+| 9 | MO sudah Confirm, kedua SPV setuju, lalu Edit (termasuk tab yang dibuka sebelum disetujui) | `Quantity` komponen dan qty producing terkunci, angka tidak tersimpan; terbuka lagi setelah satu tanda dibuka |
 
 Pengujian manual singkat:
 1. Jalankan `php artisan migrate`.
@@ -999,6 +1000,265 @@ php artisan test --compact plugins/webkul/sales/tests/Feature/Filament/Quotation
 
 - Suite penuh `plugins/webkul/sales/tests`: **190 passed (578 assertions)** di MySQL 8 dan Postgres 16 (Docker).
 - Regresi ERP-64 dan ERP-75 setelah perubahan ini: lihat 7.10; test ERP-75 (3 file) 21 passed di kedua database.
+
+---
+
+## 9. Bug — Purchaser bisa edit PO To Approve dan Purchase Order
+
+**Modul:** Purchases → Orders (Quotations, Purchase Orders) dan API purchase order
+**Tanggal:** 2026-12-23
+
+### 9.1 Masalah
+
+Ambang approval hanya dihitung saat **Confirm**. Setelah itu purchaser masih bisa mengubah harga lalu Save, sehingga total berubah tanpa approval ulang.
+
+### 9.2 Before / After
+
+Berlaku saat **Order Approval** aktif di Settings. Approver = user dengan resource permission Global atau Group.
+
+| | Before | After |
+|---|---|---|
+| Non-approver, PO To Approve / Purchase Order / Locked | Bisa Edit dan Save | Halaman Edit ditolak (403), tombol Edit hilang; View tetap bisa |
+| Tab Edit yang dibuka sebelum status berubah | Save berhasil | Save ditolak |
+| Non-approver klik Confirm dari halaman Edit | Tetap di Edit | Dialihkan ke halaman View |
+| `PUT/PATCH` API purchase order oleh non-approver | Tersimpan | 403 |
+| Approver, PO Draft / RFQ Sent, atau Order Approval nonaktif | Bisa Edit | Sama |
+
+Untuk merevisi PO, purchaser memakai **Cancel** → **Set to Draft** → Edit → **Confirm**; ambang dihitung ulang saat Confirm.
+
+### 9.3 File terdampak
+
+- `plugins/webkul/purchases/src/Services/OrderWorkflow.php` (`isLockedFor()`), `src/PurchaseOrder.php`
+- `.../Orders/Resources/OrderResource.php` (izin Edit), `OrderResource/Actions/ConfirmAction.php` (pengalihan)
+- `plugins/webkul/purchases/src/Http/Controllers/API/V1/PurchaseOrderController.php`
+- Test: `purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php`, `purchases/tests/Feature/API/V1/PurchaseOrderTest.php`
+
+### 9.4 Batasan
+
+- PO di bawah ambang yang sudah Confirm juga terkunci untuk non-approver, supaya totalnya tidak bisa dinaikkan melewati ambang.
+- Approval berjenjang tetap di ERP-66.
+
+---
+
+## 10. Bug — Komponen MO Done masih bisa dihapus
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (Edit)
+**Tanggal:** 2026-12-23
+
+Tombol tambah komponen sudah nonaktif saat MO Done/Cancelled, tetapi tombol hapus tidak. Baris yang dihapus ikut hilang dari database saat Save.
+
+| MO Done / Cancelled | Before | After |
+|---|---|---|
+| Hapus baris komponen | Bisa, hilang permanen | Tidak bisa |
+| Hapus baris work order | Bisa | Tidak bisa |
+| Tambah / edit komponen | Tambah nonaktif, field terkunci per baris | Seluruh tabel terkunci |
+| Save dari tab yang dibuka sebelum MO Done | Baris terhapus | Tabel tidak ikut disimpan |
+
+- File: `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` (`isClosed()` pada repeater komponen dan work order).
+- Test: `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderClosedTest.php`.
+- Koreksi setelah Done menunggu Adjust Output (ERP-61, belum dibuat). Baris yang terlanjur terhapus tidak dipulihkan oleh perbaikan ini.
+
+---
+
+## 11. Bug — Consumption Efficiency tidak masuk akal
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders (daftar dan View)
+**Tanggal:** 2026-12-23
+
+**Rumus:** kebutuhan komponen menurut BoM / komponen yang terpakai x 100. Di atas 100% berarti lebih hemat dari BoM, di bawah 100% berarti lebih boros.
+
+**Penyebab:** kebutuhan BoM dihitung `qty baris BoM x qty MO` tanpa dibagi qty hasil BoM. Untuk BoM per 1000 kg, hasilnya 1000 kali terlalu besar. Satuan juga dijumlahkan apa adanya.
+
+| | Before | After |
+|---|---|---|
+| MO 2000 kg, BoM per 1000 kg, pemakaian tepat sesuai BoM | 100000% | 100% |
+| Komponen gram dicampur kg | Angka langsung dijumlah | Disamakan ke satuan dasar kategori |
+| Satuan MO beda dari BoM (ton vs kg) | Tidak dikonversi | Dikonversi |
+
+- File: `plugins/webkul/manufacturing/src/Models/Order.php` (`getConsumptionEfficiencyAttribute()`, memakai `getMovesRawValues()`).
+- Test: `plugins/webkul/manufacturing/tests/Feature/Workflows/ConsumptionEfficiencyTest.php`.
+- Nilai dihitung saat ditampilkan, jadi MO lama ikut benar tanpa migrasi.
+- Batasan: komponen beda kategori satuan (kg dan pcs) tetap dijumlahkan menjadi satu angka, seperti sebelumnya.
+
+---
+
+## 12. Bug — Warning susut MO baru dihitung dari seluruh lot lama
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-23
+
+### 12.1 Masalah
+
+ERP-75 menganggap satu lot dipakai habis oleh satu MO briket. Kalau MO baru ter-reserve sisa lot yang sudah dipakai MO lain, output MO baru dibandingkan dengan **seluruh** arang masuk lot itu, sehingga sisa lot dianggap susut.
+
+### 12.2 Before / After
+
+Contoh: arang 100 → giling 80. MO briket A memakai 70, MO briket B memakai 10 → 9,5.
+
+| MO B | Before | After |
+|---|---|---|
+| Arang masuk | 100 | 100 × 10 ÷ 80 = 12,5 |
+| Total Loss | 90,5 kg (90,5%), banner tampil | 3 kg (24%), tanpa banner |
+
+MO yang memakai seluruh hasil giling: angkanya tidak berubah. Giling yang tidak terpakai (sisa di stok) tidak lagi dihitung sebagai susut.
+
+### 12.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `totalLoss()`: arang masuk dibagi proporsional dengan To Consume |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderTotalLossTest.php` | +2 test |
+
+---
+
+## 13. Bug — Consumption Warning memakai rasio BoM, bukan To Consume yang diketik
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Produce All
+**Tanggal:** 2026-12-23
+
+### 13.1 Masalah
+
+Angka To Consume yang diketik tersimpan benar di DB, tetapi `Order::getConsumptionIssues()` menghitung angka pembanding dari rasio BoM. Pada BoM ber-toggle **Actual quantity** (ERP-74) rasio bukan acuan, jadi dialog muncul tanpa alasan. Tombol **Set Quantities and Confirm** memakai angka yang sama, sehingga konsumsi hasil timbang bisa tertimpa angka rasio.
+
+### 13.2 Before / After
+
+Contoh: rasio BoM 1000, To Consume diketik 1200, Consumption BoM = Warning atau Strict.
+
+| BoM ber-toggle Actual quantity | Before | After |
+|---|---|---|
+| Consumed 1200 | Dialog muncul, To Consume 1000 | Tanpa Consumption Warning |
+| Consumed diubah ke 1100 | To Consume 1000 | To Consume 1200 |
+| Set Quantities and Confirm | Konsumsi menjadi 1000 | Konsumsi menjadi 1200 dengan lot yang sama |
+
+BoM tanpa toggle tidak berubah: pembandingnya tetap rasio BoM.
+
+Menaikkan konsumsi (mis. 1100 → 1200) membuat baris tambahan. Untuk BoM ber-toggle, baris itu memakai lot yang sudah ter-reserve selama sisa lotnya cukup. Kalau tidak cukup, tetap ditolak dengan pesan *You need to supply a Lot/Serial Number*.
+
+Lot hasil jadi sebelumnya hanya dibuat kalau Quantity producing masih 0 saat **Produce All** diklik. Kalau diisi manual, produksi ditolak dengan pesan lot yang sama. Sekarang lotnya dibuat saat produksi bila belum ada. Ini berlaku untuk semua produk jadi ber-tracking Lot, termasuk BoM tanpa toggle.
+
+### 13.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `getConsumptionIssues()` |
+| `plugins/webkul/manufacturing/src/Models/Move.php` | `buildOverflowLines()` |
+| `plugins/webkul/manufacturing/src/Services/ProductionRecorder.php` | `ensureProducingLot()` |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +5 test |
+
+---
+
+## 14. Bug — Overview MO dan BoM menampilkan "$"
+
+**Modul:** Manufacturing → Manufacturing Orders → Overview, Bills of Materials → Overview
+**Tanggal:** 2026-12-24
+
+Simbol `$` tertulis langsung di Blade. Sekarang semua biaya memakai `money()` dengan mata uang perusahaan pada MO/BoM. Kalau perusahaan tidak punya mata uang, dipakai mata uang default sistem. Hanya format tampilan yang berubah, tanpa konversi kurs.
+
+| | Before | After (perusahaan ber-mata uang IDR, bahasa EN) |
+|---|---|---|
+| Biaya 1234 | `$1,234.00` | `IDR 1,234.00` |
+
+| File | Perubahan |
+|---|---|
+| `.../manufacturing-order/pages/overview-manufacturing-order.blade.php` | `money()` |
+| `.../bill-of-material/pages/bill-of-material-overview.blade.php` | `money()` |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/OverviewCurrencyTest.php` | **Baru**: 2 test |
+
+Belum diubah (modul lain): laporan Aged Payable dan Aged Receivable di Accounting juga menulis `$` langsung.
+
+---
+
+## 15. Bug — Dropdown vendor berisi staf dan customer, ada duplikat
+
+**Modul:** Purchases → Quotations / Purchase Orders, Purchase Agreements, Vendor Price Lists
+**Tanggal:** 2026-12-24
+
+### 15.1 Masalah
+
+Dropdown vendor mengambil semua partner. Nama staf muncul dua kali karena User dan Employee masing-masing membuat data partner. Selain itu, vendor yang dibuat lewat tombol "+" di form PO tidak ditandai sebagai vendor.
+
+### 15.2 Before / After
+
+Vendor = partner dengan `supplier_rank > 0`, sama seperti halaman daftar Vendor.
+
+| | Before | After |
+|---|---|---|
+| Dropdown vendor di form PO, Agreement, Vendor Price, dan filter Vendor Price | Semua partner | Hanya vendor |
+| Data lama dengan partner bukan vendor | Tampil | Partner yang sudah terpilih tetap tampil di data itu |
+| Vendor baru lewat "+" di form PO | Tidak bertanda vendor | `supplier_rank` = 1 |
+| Vendor lama tanpa tanda | — | Ditandai oleh migrasi bila pernah dipakai di PO, Agreement, atau Vendor Price, kecuali partner staf |
+
+### 15.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../Orders/Resources/VendorResource.php` | `onlyVendors()` |
+| `OrderForm.php`, `PurchaseAgreementForm.php`, `VendorPriceForm.php`, `VendorPricesTable.php` | Memakai `onlyVendors()`; `OrderForm` menandai vendor baru |
+| `plugins/webkul/purchases/database/migrations/2026_12_24_100000_mark_purchased_partners_as_vendors.php` | **Baru**: menandai vendor lama. Tidak bisa di-rollback |
+| `plugins/webkul/purchases/src/PurchaseServiceProvider.php` | Daftarkan migrasi |
+| `plugins/webkul/purchases/tests/Feature/Filament/VendorSelectTest.php` | **Baru**: 7 test |
+
+Deploy: jalankan `php artisan migrate`.
+
+### 15.4 Batasan
+
+- Dua vendor asli dengan nama sama tetap tampil dua-duanya; datanya harus digabung manual.
+- Partner yang dibuat dari Contacts dan belum pernah dipakai di pembelian tidak tampil. Buat vendor dari menu Vendors atau tombol "+".
+- Pilihan penerima di dialog kirim email PO dan API tidak berubah.
+
+---
+
+## 16. Bug — Notifikasi "Order confirmed" muncul saat PO baru To Approve
+
+**Modul:** Purchases → Quotations / Purchase Orders
+**Tanggal:** 2026-12-25
+
+Tombol dan notifikasi memakai satu teks untuk semua hasil. Sekarang teksnya mengikuti status PO:
+
+| Aksi | Tombol | Notifikasi before | Notifikasi after |
+|---|---|---|---|
+| Draft → To Approve | Confirm Order | Order confirmed | Order sent for approval |
+| To Approve → Purchase Order | Confirm Order → **Approve** | Order confirmed | Order approved |
+| Draft/Sent → Purchase Order | Confirm Order | Order confirmed | Order confirmed |
+
+Hanya teks yang berubah; alur approval tetap sama.
+
+| File | Perubahan |
+|---|---|
+| `.../OrderResource/Actions/ConfirmAction.php` | Label dan notifikasi sesuai status |
+| `plugins/webkul/purchases/resources/lang/{en,ar,es,fr,pt_BR}/.../order/actions/confirm.php` | Key `approve-label`, `to-approve`, `approved` |
+| `plugins/webkul/purchases/tests/Feature/Filament/PurchaseOrderResourceTest.php` | +3 test |
+
+---
+
+## 17. Bug — Quantity komponen yang diketik tertimpa saat disimpan bersama Quantity producing
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Edit
+**Tanggal:** 2026-12-25
+**Asal:** ditemukan saat uji manual bug bagian 13, bukan dari tiket QA.
+
+### 17.1 Masalah
+
+Baris komponen disimpan lebih dulu, lalu perubahan Quantity producing menghitung ulang konsumsi dan menimpa angka yang diketik. Tidak ada peringatan, karena hasil hitungan sama dengan To Consume. Akibatnya stok dan Consumption Efficiency bisa salah.
+
+### 17.2 Before / After
+
+Contoh: To Consume 1200, Quantity producing diisi 1000 (penuh), Quantity komponen diketik 1100, lalu Save satu kali.
+
+| | Before | After |
+|---|---|---|
+| Quantity komponen tersimpan | 1200 | 1100 |
+| Komponen yang tidak diketik | Dihitung otomatis | Tetap dihitung otomatis |
+
+Berlaku untuk BoM dengan dan tanpa **Actual quantity**.
+
+### 17.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Mencatat komponen yang diketik |
+| `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php` | `handleRecordUpdate()` mengembalikan angka yang diketik |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +4 test |
 
 ---
 

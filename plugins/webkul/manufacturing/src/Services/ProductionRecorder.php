@@ -13,6 +13,8 @@ class ProductionRecorder
 {
     public function record(Order $order, bool $cancelBackorder = false): bool
     {
+        $this->ensureProducingLot($order);
+
         $this->consumeComponents($order, $cancelBackorder);
 
         $this->stampProducedQuantity($order);
@@ -24,6 +26,16 @@ class ProductionRecorder
         $order->logTotalLossWarning();
 
         return true;
+    }
+
+    /**
+     * Setting the quantity producing by hand skips Order::setQuantities(), which otherwise generates the lot.
+     */
+    protected function ensureProducingLot(Order $order): void
+    {
+        if ($order->product->tracking === ProductTracking::LOT && ! $order->producing_lot_id) {
+            $order->generateLot();
+        }
     }
 
     protected function consumeComponents(Order $order, bool $cancelBackorder): void

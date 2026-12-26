@@ -5,6 +5,7 @@ use Webkul\Product\Models\Product;
 use Webkul\Purchase\Enums\OrderState;
 use Webkul\Purchase\Models\Order;
 use Webkul\Purchase\Models\OrderLine;
+use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Security\Enums\PermissionType;
 use Webkul\Security\Models\User;
 use Webkul\Support\Models\Company;
@@ -435,4 +436,21 @@ it('rejects confirming receipt date for a draft order', function () {
     $this->postJson(route('admin.api.v1.purchases.purchase-orders.confirm-receipt-date', ['id' => $order->id]))
         ->assertUnprocessable()
         ->assertJsonPath('message', 'Only unconfirmed purchase or done orders can confirm receipt date.');
+});
+
+it('forbids a non-approver from updating an order waiting for approval but still lets them cancel it', function () {
+    $settings = settings(OrderSettings::class);
+    $settings->enable_order_approval = true;
+    $settings->save();
+
+    $user = actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
+    $order = Order::factory()->create(['state' => OrderState::TO_APPROVE, 'user_id' => $user->id, 'partner_reference' => 'before']);
+
+    $user->forceFill(['resource_permission' => PermissionType::INDIVIDUAL])->saveQuietly();
+
+    $this->patchJson(purchaseOrderRoute('update', $order), ['partner_reference' => 'after'])->assertForbidden();
+
+    expect($order->refresh()->partner_reference)->toBe('before');
+
+    $this->postJson(purchaseOrderRoute('cancel', $order))->assertOk();
 });
