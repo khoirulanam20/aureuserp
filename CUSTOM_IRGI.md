@@ -1262,6 +1262,46 @@ Berlaku untuk BoM dengan dan tanpa **Actual quantity**.
 
 ---
 
+## 18. ERP-100 — Tombol Create Manufacturing Order di komponen MO
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Edit (tab Components)
+**Tanggal:** 2026-12-26
+
+### 18.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Ikon di baris komponen yang kurang | Create Purchase, Delete | Create Purchase, **Create Manufacturing Order**, Delete |
+| Membuat MO untuk komponen yang kurang | Manual dari menu MO | Klik ikon → konfirmasi → MO **Draft** sebesar kekurangan, origin = nomor MO asal |
+
+### 18.2 Aturan
+
+- Ikon tampil bila komponen kurang (hitungan sama dengan Create Purchase) dan user boleh membuat MO.
+- Produk **tanpa BoM**: klik ikon menampilkan peringatan "Cannot create a manufacturing order" dan MO tidak dibuat.
+- Ikon hilang selama MO komponen dari MO asal yang sama masih terbuka, supaya tidak dobel. Muncul lagi bila MO itu Cancelled, atau Done tetapi komponen masih kurang.
+- MO tidak di-confirm otomatis (sama dengan ERP-59). Pembuatan memakai `SaleOrderManufacturer::createManufacturingOrder()`.
+- MO baru tidak di-chain ke MO asal. Setelah selesai, klik **Check Availability** di MO asal.
+
+### 18.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Aksi `createManufacturingOrder` |
+| `plugins/webkul/manufacturing/src/Services/SaleOrderManufacturer.php` | `createForShortage()` |
+| `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/.../manufacturing-order.php` | Teks tombol, konfirmasi, notifikasi |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCreateManufacturingOrderTest.php` | 5 test (baru) |
+
+### 18.4 Pengujian manual
+
+1. Siapkan komponen yang punya BoM dan stoknya kurang.
+2. Buat MO yang memakai komponen itu, **Confirm**, lalu buka halaman **Edit** → tab **Components**.
+3. Klik ikon gudang di samping ikon keranjang → **Confirm**.
+4. Klik **Open** di notifikasi: MO baru berstatus **Draft**, qty sebesar kekurangan.
+5. Kembali ke MO asal: ikon tersebut sudah tidak tampil.
+6. Buka MO yang komponennya kurang dan tidak punya BoM, klik ikon gudang: muncul peringatan, tidak ada MO baru.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

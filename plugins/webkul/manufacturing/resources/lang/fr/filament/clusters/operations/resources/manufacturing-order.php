@@ -54,7 +54,17 @@ return [
                     'forecast'                        => 'Prévision',
                 ],
                 'actions' => [
-                    'create-purchase' => 'Créer un achat',
+                    'create-purchase'            => 'Créer un achat',
+                    'create-manufacturing-order' => [
+                        'label'               => 'Créer un ordre de fabrication',
+                        'description'         => 'Un ordre de fabrication en brouillon sera créé pour la quantité manquante de ce composant.',
+                        'notification'        => 'Ordre de fabrication :order créé en brouillon',
+                        'open'                => 'Ouvrir',
+                        'no-bill-of-material' => [
+                            'title' => 'Impossible de créer l’ordre de fabrication',
+                            'body'  => ':product n’a pas de nomenclature. Créez-en une d’abord.',
+                        ],
+                    ],
                 ],
             ],
             'work-orders' => [

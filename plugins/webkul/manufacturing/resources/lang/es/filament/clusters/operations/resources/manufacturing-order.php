@@ -54,7 +54,17 @@ return [
                     'forecast'                        => 'Previsión',
                 ],
                 'actions' => [
-                    'create-purchase' => 'Crear compra',
+                    'create-purchase'            => 'Crear compra',
+                    'create-manufacturing-order' => [
+                        'label'               => 'Crear orden de fabricación',
+                        'description'         => 'Se creará una orden de fabricación en borrador por la cantidad faltante de este componente.',
+                        'notification'        => 'Orden de fabricación :order creada en borrador',
+                        'open'                => 'Abrir',
+                        'no-bill-of-material' => [
+                            'title' => 'No se puede crear la orden de fabricación',
+                            'body'  => ':product no tiene lista de materiales. Cree una primero.',
+                        ],
+                    ],
                 ],
             ],
             'work-orders' => [

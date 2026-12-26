@@ -87,6 +87,31 @@ class SaleOrderManufacturer
     }
 
     /**
+     * Create a draft manufacturing order for the missing quantity of a component.
+     */
+    public function createForShortage(Move $move): Order
+    {
+        $parentOrder = $move->rawMaterialOrder;
+
+        $product = Product::query()->withTrashed()->find($move->product_id);
+
+        $billOfMaterial = BillOfMaterial::query()
+            ->withTrashed()
+            ->findOrFail(BillOfMaterial::defaultIdFor($product, $parentOrder->company_id));
+
+        return DB::transaction(fn (): Order => $this->createManufacturingOrder(
+            $product,
+            $billOfMaterial,
+            $move->uom->computeQuantity($move->shortageQuantity(), $product->uom, roundingMethod: 'HALF-UP'),
+            $billOfMaterial->operationType ?? $parentOrder->operationType,
+            [
+                'origin'     => $parentOrder->name,
+                'company_id' => $parentOrder->company_id,
+            ],
+        ));
+    }
+
+    /**
      * Create a draft manufacturing order with its finished move, component moves
      * and work orders taken from the bill of material.
      *
