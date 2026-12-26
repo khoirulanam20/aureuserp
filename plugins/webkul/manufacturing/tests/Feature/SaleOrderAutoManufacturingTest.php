@@ -9,6 +9,7 @@ use Webkul\Inventory\Enums\ProductTracking;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Product as InventoryProduct;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Models\Warehouse as ManufacturingWarehouse;
 use Webkul\Manufacturing\Services\SaleOrderManufacturer;
@@ -92,6 +93,38 @@ it('creates a draft manufacturing order chained to the delivery when a sale orde
     expect($deliveryMove->state)->toBe(MoveState::WAITING)
         ->and($manufacturingOrder->finishedMoves->first()->moveDestinations->pluck('id')->all())->toBe([$deliveryMove->id]);
 });
+
+it('changes the quantity of an actual quantity draft from a sale order', function (float $quantity, ?float $typed, float $expected) {
+    $ground = ManufacturingHelper::product(['name' => 'Hasil Giling']);
+
+    ManufacturingHelper::bom($ground, [[$this->charcoal, 1]], ['operation_type_id' => null, 'uses_actual_quantity' => true]);
+
+    ($this->useManufactureRoute)($ground);
+
+    $manufacturingOrder = Order::query()->where('sale_order_id', ($this->confirmOrderFor)($ground, 50)->id)->sole();
+
+    $toConsume = 'data.rawMaterialMoves.record-'.$manufacturingOrder->rawMaterialMoves->sole()->id.'.product_uom_qty';
+
+    $page = Livewire::test(EditManufacturingOrder::class, ['record' => $manufacturingOrder->getRouteKey()])
+        ->assertSet($toConsume, 50);
+
+    if ($typed !== null) {
+        $page->set($toConsume, $typed);
+    }
+
+    $page->set('data.quantity', $quantity)
+        ->assertSet($toConsume, $expected)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $manufacturingOrder->refresh()->quantity)->toBe($quantity)
+        ->and((float) $manufacturingOrder->rawMaterialMoves()->sole()->product_uom_qty)->toBe($expected);
+})->with([
+    'raised'                       => [60.0, null, 60.0],
+    'lowered'                      => [40.0, null, 40.0],
+    'raised with a typed number'   => [60.0, 70.0, 70.0],
+    'lowered with a typed number'  => [40.0, 45.0, 45.0],
+]);
 
 it('makes the delivery ready once the manufacturing order is done', function () {
     ($this->useManufactureRoute)($this->briquette);
