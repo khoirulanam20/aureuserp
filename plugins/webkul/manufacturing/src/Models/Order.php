@@ -35,6 +35,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderReservationState;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkOrderProductionAvailability;
 use Webkul\Manufacturing\Enums\WorkOrderState;
+use Webkul\Manufacturing\Facades\Manufacturing as ManufacturingFacade;
 use Webkul\Manufacturing\Services\LotNumberService;
 use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\Product\Enums\ProductType;
@@ -46,10 +47,11 @@ use Webkul\Support\Models\Company;
 use Webkul\Support\Models\UOM;
 use Webkul\Support\Services\SequenceService;
 use Webkul\Support\Traits\BelongsToCompany;
+use Webkul\Support\Traits\HasApprovalSteps;
 
 class Order extends Model
 {
-    use BelongsToCompany, HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope;
+    use BelongsToCompany, HasApprovalSteps, HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope;
 
     protected $table = 'manufacturing_orders';
 
@@ -578,6 +580,48 @@ class Order extends Model
     }
 
     /**
+     * Expected cost of the components and the operations, in the company currency.
+     */
+    public function estimatedCost(): float
+    {
+        return round(
+            $this->rawMaterialMoves->sum(fn (Move $move): float => $move->estimatedCost())
+                + $this->workOrders->sum(fn (WorkOrder $workOrder): float => $workOrder->estimatedCost()),
+            2,
+        );
+    }
+
+    protected function isApprovalEnabled(): bool
+    {
+        return settings(OperationSettings::class)->enable_order_approval;
+    }
+
+    protected function approvalLevels(): array
+    {
+        return settings(OperationSettings::class)->approval_levels;
+    }
+
+    protected function approvalAmount(): float
+    {
+        return $this->estimatedCost();
+    }
+
+    protected function isInApprovalState(): bool
+    {
+        return $this->state === ManufacturingOrderState::TO_APPROVE;
+    }
+
+    protected function confirmAfterApproval(): void
+    {
+        ManufacturingFacade::confirmApprovedManufacturingOrder($this);
+    }
+
+    protected function returnToDraftAfterRejection(): void
+    {
+        $this->update(['state' => ManufacturingOrderState::DRAFT]);
+    }
+
+    /**
      * Only a draft order can be deleted; once confirmed it owns work orders and stock moves and has to be cancelled instead.
      */
     public function isDeletable(): bool
@@ -603,7 +647,7 @@ class Order extends Model
 
     public function computeReservationState(): void
     {
-        if (in_array($this->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])) {
+        if (in_array($this->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])) {
             $this->reservation_state = null;
 
             return;
@@ -1907,7 +1951,7 @@ class Order extends Model
 
         $componentsAvailability = null;
 
-        if (in_array($this->state, [ManufacturingOrderState::CANCEL, ManufacturingOrderState::DONE, ManufacturingOrderState::DRAFT])) {
+        if (in_array($this->state, [ManufacturingOrderState::CANCEL, ManufacturingOrderState::DONE, ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE])) {
             return [
                 $componentsAvailabilityState,
                 $componentsAvailability,

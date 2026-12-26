@@ -8,9 +8,12 @@ use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
+use Illuminate\Database\Eloquent\Model;
 use Webkul\Field\Filament\Traits\HasCustomFields;
 use Webkul\Inventory\Models\OperationType;
 use Webkul\Inventory\Settings\WarehouseSettings;
+use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\CreateManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
@@ -57,6 +60,18 @@ class ManufacturingOrderResource extends Resource
     public static function getSubNavigationPosition(): SubNavigationPosition
     {
         return SubNavigationPosition::Start;
+    }
+
+    /**
+     * An order sent for approval cannot be changed by anyone: it has to be rejected first.
+     */
+    public static function getEditAuthorizationResponse(Model $record): Response
+    {
+        if ($record->state === ManufacturingOrderState::TO_APPROVE) {
+            return Response::deny();
+        }
+
+        return parent::getEditAuthorizationResponse($record);
     }
 
     public static function form(Schema $schema): Schema

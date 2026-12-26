@@ -48,6 +48,6 @@ class StartAction extends Action
                     $this->halt(shouldRollBackDatabaseTransaction: true);
                 }
             })
-            ->visible(fn (Order $record) => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::PROGRESS, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]));
+            ->visible(fn (Order $record) => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE, ManufacturingOrderState::PROGRESS, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]));
     }
 }

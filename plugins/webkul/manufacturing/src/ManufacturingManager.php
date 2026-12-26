@@ -21,6 +21,11 @@ class ManufacturingManager
         return $this->workflow->confirm($order);
     }
 
+    public function confirmApprovedManufacturingOrder(Order $order): Order
+    {
+        return $this->workflow->confirmApproved($order);
+    }
+
     public function checkAvailabilityManufacturingOrder(Order $order): Order
     {
         return $this->workflow->checkAvailability($order);

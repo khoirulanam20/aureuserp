@@ -1381,7 +1381,7 @@ Produk yang dipakai bersama antar-company tidak punya Company. Saat produk itu d
 **Modul:** Settings → Purchase → Manage Orders, Purchase → Orders → Quotations / Purchase Orders
 **Tanggal:** 2026-12-26
 
-SO dan MO dikerjakan di tahap berikutnya dengan trait, tombol, dan field setting yang sama.
+SO (bagian 22) dan MO (bagian 23) memakai trait, tombol, dan field setting yang sama.
 
 ### 21.1 Before / After
 
@@ -1477,6 +1477,52 @@ Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagia
 3. Confirm quotation di atas ambang: stepper menampilkan jenjang yang ditunggu dan delivery belum ada.
 4. Setujui dengan user tiap jenjang secara berurutan: status menjadi **Sales Order** dan delivery terbentuk.
 5. Coba **Reject**: kembali ke **Quotation**, alasan ada di Chatter.
+
+---
+
+## 23. ERP-66 — Approval berjenjang (tahap 3: Manufacturing Order)
+
+**Modul:** Settings → Manufacturing → Manage Operations, Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-26
+
+Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagian 21).
+
+### 23.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Confirm MO | Langsung **Confirmed** | Bila approval nyala, menunggu di status baru **To Approve** |
+| Work Order | Bisa dimulai setelah Confirm | Bisa dimulai setelah jenjang terakhir setuju |
+| Setting | Tidak ada | Section **Approval** di bawah toggle **Byproducts**, minimal satu jenjang bila nyala |
+
+### 23.2 Aturan
+
+- Toggle mati: Confirm langsung, seperti sebelumnya.
+- Ambang dibandingkan dengan estimasi biaya produksi: komponen + operasi, angka yang sama dengan halaman **Overview**.
+- Selama menunggu, MO tidak bisa diedit, di-Plan, atau di-Start, dan stok komponen belum dipesan. **Cancel** tetap boleh.
+- Reject mengembalikan MO ke **Draft**.
+- Approval timbangan SPV (raw material / milling) terpisah dan tidak menahan Confirm.
+- Di layar barcode, MO yang menunggu tidak punya tombol; Approve dilakukan di halaman MO.
+
+### 23.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Enums/ManufacturingOrderState.php` | Status `TO_APPROVE` |
+| `plugins/webkul/manufacturing/src/Services/OrderWorkflow.php`, `ManufacturingManager.php` | Alur confirm dan plan berjenjang |
+| `plugins/webkul/manufacturing/src/Models/{Order,Move,WorkOrder}.php` | Trait approval, `estimatedCost()` (dipindah dari halaman Overview) |
+| `plugins/webkul/manufacturing/src/Settings/OperationSettings.php`, `.../Pages/ManageOperations.php` | Setting `enable_order_approval` dan `approval_levels` |
+| `.../Operations/Actions/{Confirm,Plan,Start,Unplan}Action.php`, `.../ManufacturingOrderResource*`, `.../WorkOrderResource/*` | Tombol, stepper, kunci edit |
+| `plugins/webkul/manufacturing/database/{migrations,settings}/2026_12_27_120000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderApprovalLevelsTest.php` | **Baru**: 8 test |
+
+### 23.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Manufacturing → Manage Operations**: nyalakan toggle di section **Approval**, isi jenjang, simpan.
+3. Buat MO, cek total biaya di **Overview**, lalu **Confirm**: stepper menampilkan jenjang yang ditunggu.
+4. Pastikan **Plan** dan **Start** belum tampil, juga tombol mulai di daftar Work Orders.
+5. Setujui berurutan: MO menjadi **Confirmed**. Coba juga **Reject**: kembali ke **Draft**, alasan ada di Chatter.
 
 ---
 

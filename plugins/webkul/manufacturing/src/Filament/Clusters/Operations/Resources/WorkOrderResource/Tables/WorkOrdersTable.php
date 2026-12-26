@@ -189,6 +189,7 @@ class WorkOrdersTable
 
                         return ! in_array($productionState, [
                             ManufacturingOrderState::DRAFT,
+                            ManufacturingOrderState::TO_APPROVE,
                             ManufacturingOrderState::DONE,
                             ManufacturingOrderState::CANCEL,
                         ], true)
@@ -211,6 +212,7 @@ class WorkOrdersTable
 
                         return ! in_array($productionState, [
                             ManufacturingOrderState::DRAFT,
+                            ManufacturingOrderState::TO_APPROVE,
                             ManufacturingOrderState::DONE,
                             ManufacturingOrderState::CANCEL,
                         ], true)
@@ -232,6 +234,7 @@ class WorkOrdersTable
 
                         return ! in_array($productionState, [
                             ManufacturingOrderState::DRAFT,
+                            ManufacturingOrderState::TO_APPROVE,
                             ManufacturingOrderState::DONE,
                             ManufacturingOrderState::CANCEL,
                         ], true)

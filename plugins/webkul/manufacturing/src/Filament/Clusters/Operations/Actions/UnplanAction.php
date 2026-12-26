@@ -48,6 +48,6 @@ class UnplanAction extends Action
                     $this->halt(shouldRollBackDatabaseTransaction: true);
                 }
             })
-            ->visible(fn (Order $record) => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]) && $record->is_planned);
+            ->visible(fn (Order $record) => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]) && $record->is_planned);
     }
 }

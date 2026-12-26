@@ -161,11 +161,7 @@ class OverviewManufacturingOrder extends ViewRecord
 
     public function getComponentTotalCost(Move $move): float
     {
-        $qty = $move->uom && $move->product?->uom
-            ? $move->uom->computeQuantity((float) $move->product_uom_qty, $move->product->uom, false)
-            : (float) $move->product_uom_qty;
-
-        return round($this->getComponentUnitCost($move) * $qty, 2);
+        return $move->estimatedCost();
     }
 
     public function getComponentRealCost(Move $move): float
@@ -191,9 +187,7 @@ class OverviewManufacturingOrder extends ViewRecord
 
     public function getWorkOrderTotalCost(WorkOrder $workOrder): float
     {
-        $costPerHour = (float) ($workOrder->costs_per_hour ?: $workOrder->workCenter?->costs_per_hour ?: 0);
-
-        return round(((float) $workOrder->expected_duration / 60) * $costPerHour, 2);
+        return $workOrder->estimatedCost();
     }
 
     public function getWorkOrderRealCost(WorkOrder $workOrder): float
@@ -265,7 +259,7 @@ class OverviewManufacturingOrder extends ViewRecord
 
     public function getTotalMoCost(): float
     {
-        return round($this->getTotalComponentCost() + $this->getTotalOperationCost(), 2);
+        return $this->getRecord()->estimatedCost();
     }
 
     public function getTotalRealOperationCost(): float

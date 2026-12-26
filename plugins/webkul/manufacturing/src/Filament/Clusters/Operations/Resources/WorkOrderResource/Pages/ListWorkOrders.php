@@ -33,7 +33,7 @@ class ListWorkOrders extends ListRecords
             'draft' => PresetView::make(__('manufacturing::filament/clusters/operations/resources/work-order/pages/list-work-orders.tabs.draft'))
                 ->icon('heroicon-s-pencil-square')
                 ->favorite()
-                ->modifyQueryUsing(fn (Builder $query) => $query->where('state', WorkOrderState::PENDING)->whereHas('manufacturingOrder', fn (Builder $q) => $q->where('state', ManufacturingOrderState::DRAFT))),
+                ->modifyQueryUsing(fn (Builder $query) => $query->where('state', WorkOrderState::PENDING)->whereHas('manufacturingOrder', fn (Builder $q) => $q->whereIn('state', [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE]))),
 
             'done' => PresetView::make(__('manufacturing::filament/clusters/operations/resources/work-order/pages/list-work-orders.tabs.done'))
                 ->icon('heroicon-s-check-circle')

@@ -15,6 +15,11 @@ return [
             'helper-text' => 'Definir el orden en que deben procesarse las órdenes de trabajo. Activar esta función desde la pestaña Varios de cada LdM.',
         ],
 
+        'enable-order-approval' => [
+            'label'       => 'Aprobación de órdenes de fabricación',
+            'helper-text' => 'Las órdenes de fabricación necesitan aprobación, nivel por nivel, antes de confirmarse. El importe mínimo se compara con el costo de producción estimado',
+        ],
+
         'enable-byproducts' => [
             'label'       => 'Subproductos',
             'helper-text' => 'Generar subproductos durante la producción (A + B → C + D).',
