@@ -187,16 +187,13 @@ class Move extends BaseMove
     }
 
     /**
-     * Quantity that goes with an output of the order. On an actual-quantity order the weighed quantity is the most there is,
-     * so an output above the plan does not raise it.
+     * Quantity that goes with an output of the order. On an actual-quantity order it is the weighed quantity, whatever the output.
      */
     public function quantityForOutput(float $output): float
     {
-        $quantity = $output * $this->unit_factor;
+        $usesActualQuantity = ($this->rawMaterialOrder ?? $this->order)?->billOfMaterial?->uses_actual_quantity;
 
-        if (($this->rawMaterialOrder ?? $this->order)?->billOfMaterial?->uses_actual_quantity) {
-            $quantity = min($quantity, (float) $this->product_uom_qty);
-        }
+        $quantity = $usesActualQuantity ? (float) $this->product_uom_qty : $output * $this->unit_factor;
 
         return float_round($quantity, precisionRounding: $this->uom->rounding);
     }

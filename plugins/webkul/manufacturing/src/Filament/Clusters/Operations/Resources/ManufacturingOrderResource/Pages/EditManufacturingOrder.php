@@ -75,7 +75,8 @@ class EditManufacturingOrder extends EditRecord
 
     /**
      * The components are saved before the order, and a changed quantity producing then recalculates them:
-     * put back the quantities the user typed.
+     * put back the quantities the user typed. On an actual-quantity order they are weighed, so they also count as consumed
+     * and later saves leave them alone.
      */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
@@ -86,7 +87,10 @@ class EditManufacturingOrder extends EditRecord
         $record->rawMaterialMoves()
             ->whereKey($typedQuantities->keys())
             ->get()
-            ->each(fn (Move $move) => $move->update(['quantity' => $typedQuantities[$move->id]]));
+            ->each(fn (Move $move) => $move->update([
+                'quantity'  => $typedQuantities[$move->id],
+                'is_picked' => $move->is_picked || $record->billOfMaterial?->uses_actual_quantity,
+            ]));
 
         if (! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL], true)) {
             $record->assertOutputWithinInput();

@@ -1062,7 +1062,7 @@ class Order extends Model
         $finishedMoves = $this->finishedMoves()->get()->filter(fn ($move) => $move->product_id !== $this->product_id);
 
         foreach ($rawMoves->merge($finishedMoves) as $move) {
-            if ($move->manual_consumption && $move->is_picked) {
+            if ($move->is_picked && ($move->manual_consumption || $this->billOfMaterial?->uses_actual_quantity)) {
                 continue;
             }
 
@@ -1501,11 +1501,7 @@ class Order extends Model
             ? $this->rawMaterialMoves
             : $this->getMovesRawValues();
 
-        $ratio = $this->quantity_producing / $this->quantity;
-
-        if ($this->billOfMaterial->uses_actual_quantity) {
-            $ratio = min($ratio, 1);
-        }
+        $ratio = $this->billOfMaterial->uses_actual_quantity ? 1 : $this->quantity_producing / $this->quantity;
 
         $expectedQtyByProduct = [];
 
@@ -1641,8 +1637,7 @@ class Order extends Model
 
     /**
      * Weighed output (main product plus by-products) may not exceed the components consumed.
-     * Components not picked yet count with their weighed quantity. Scaling down to a partial output rounds every line,
-     * so only then a rounding step per line is allowed.
+     * Components not picked yet count with their weighed quantity.
      *
      * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs, as the form rule for the planned quantity does.
      */
@@ -1659,19 +1654,11 @@ class Order extends Model
             ->reject(fn (Move $move) => $move->state === MoveState::CANCELED)
             ->sum(fn (Move $move) => (float) ($move->is_picked ? $move->quantity : $move->product_uom_qty));
 
-        $components = $this->rawMaterialMoves()->get();
+        $input = $total($this->rawMaterialMoves()->get());
 
-        $byproducts = $this->finishedMoves()->whereNotNull('byproduct_id')->get();
+        $output = (float) $this->quantity_producing + $total($this->finishedMoves()->whereNotNull('byproduct_id')->get());
 
-        $input = $total($components);
-
-        $output = (float) $this->quantity_producing + $total($byproducts);
-
-        $tolerance = $this->quantity_producing < $this->quantity
-            ? $this->uom->rounding * ($components->count() + $byproducts->count())
-            : 0;
-
-        if (round($output - $input - $tolerance, 4) <= 0) {
+        if (round($output - $input, 4) <= 0) {
             return;
         }
 

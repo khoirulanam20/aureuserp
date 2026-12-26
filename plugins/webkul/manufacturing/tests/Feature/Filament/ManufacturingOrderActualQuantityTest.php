@@ -369,7 +369,8 @@ it('keeps the consumed quantity typed together with the quantity producing', fun
     'typed after the quantity producing'      => [true, ['producing' => 1000, 'consumed' => 1100], 1100.0],
     'typed before the quantity producing'     => [true, ['consumed' => 1100, 'producing' => 1000], 1100.0],
     'typed on a bill of material with ratio'  => [false, ['producing' => 1000, 'consumed' => 1100], 1100.0],
-    'left alone, so it follows the producing' => [true, ['producing' => 500], 600.0],
+    'left alone, so it stays as weighed'      => [true, ['producing' => 500], 1200.0],
+    'left alone on a ratio bill of material'  => [false, ['producing' => 500], 600.0],
 ]);
 
 /**
@@ -519,4 +520,73 @@ it('does not mistake the rounding of a partial output for too much output', func
     foreach ([33.33, 47.77, 11.11] as $producing) {
         saveProducing($order, $producing)->assertHasNoFormErrors();
     }
+});
+
+function storedWeights(Order $order): array
+{
+    return $order->refresh()->rawMaterialMoves
+        ->merge($order->finishedMoves->whereNotNull('byproduct_id'))
+        ->mapWithKeys(fn ($move) => [$move->product->name => (float) $move->quantity])
+        ->all();
+}
+
+it('stores the weighed quantities as typed when less is produced than planned', function () {
+    $order = confirmedMilling($this, stock: 200, ash: 12, mogolan: 5);
+
+    saveProducing($order, 70)->assertHasNoFormErrors();
+
+    expect(storedWeights($order))->toBe(['Arang' => 100.0, 'Abu' => 12.0, 'Mogolan' => 5.0]);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->callAction('done');
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and($order->getConsumptionIssues())->toBeEmpty()
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(100.0)
+        ->and(onHandPerLot($this, $this->ground))->toBe(['ARANG-001' => 70.0])
+        ->and(onHandPerLot($this, $this->ash))->toBe(['ARANG-001' => 12.0])
+        ->and(onHandPerLot($this, $this->mogolan))->toBe(['ARANG-001' => 5.0]);
+});
+
+it('leaves the by-products alone when the charcoal is typed again', function () {
+    $order = confirmedMilling($this, stock: 200, ash: 12, mogolan: 5);
+
+    saveProducing($order, 70, consumed: 98)->assertHasNoFormErrors();
+
+    expect(storedWeights($order))->toBe(['Arang' => 98.0, 'Abu' => 12.0, 'Mogolan' => 5.0]);
+
+    saveProducing($order, 72)->assertHasNoFormErrors();
+
+    expect(storedWeights($order))->toBe(['Arang' => 98.0, 'Abu' => 12.0, 'Mogolan' => 5.0]);
+});
+
+it('keeps the charcoal typed in an earlier save', function () {
+    $order = confirmedMilling($this, stock: 200);
+    $this->bom->update(['consumption' => BillOfMaterialConsumption::FLEXIBLE]);
+    $order->update(['consumption' => BillOfMaterialConsumption::FLEXIBLE]);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->set('data.rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id.'.quantity', 90)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    saveProducing($order, 70)->assertHasNoFormErrors();
+
+    expect(storedWeights($order)['Arang'])->toBe(90.0);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->callAction('done');
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(110.0);
+});
+
+it('consumes the weighed quantities when a work order is finished', function () {
+    $order = confirmedMilling($this, stock: 200);
+    $workOrder = ManufacturingHelper::workOrder($order, ManufacturingHelper::workCenter());
+    $order->rawMaterialMoves->first()->update(['work_order_id' => $workOrder->id]);
+
+    Order::withoutEvents(fn () => $order->update(['quantity_producing' => 70]));
+
+    ManufacturingHelper::finishWorkOrder($workOrder);
+
+    expect(storedWeights($order)['Arang'])->toBe(100.0);
 });
