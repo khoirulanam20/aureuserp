@@ -8,6 +8,7 @@ return [
         'negative-amount'      => 'Invoice can not be confirmed with a negative total amount.',
         'date-required'        => 'Please provide a valid Bill/Refund Date to proceed with the Bill/Refund validation.',
         'currency-archived'    => 'You cannot confirm an invoice with an archived currency.',
+        'rate-required'        => 'There is no :currency exchange rate for :date or earlier. Add the rate on the :currency currency, then confirm again.',
         'account-deprecated'   => 'One or more lines in this invoice are using deprecated accounts.',
         'lines-required'       => 'Please add at least one line to the invoice.',
         'draft-state-required' => 'Only invoices in draft state can be confirmed.',

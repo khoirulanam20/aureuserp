@@ -9,10 +9,12 @@ use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Group;
 use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Webkul\Support\Filament\Forms\Components\Repeater;
 use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn;
 use Webkul\Support\Models\Currency;
+use Webkul\Support\Models\CurrencyRate;
 
 class CurrencyForm
 {
@@ -123,27 +125,19 @@ class CurrencyForm
                                     ]))
                                     ->required()
                                     ->numeric()
-                                    ->step(0.000001)
-                                    ->minValue(0.000001)
-                                    ->default(1.000000)
+                                    ->rule('gt:0')
                                     ->live(onBlur: true)
-                                    ->afterStateUpdated(function ($state, callable $set) {
-                                        if ($state && $state > 0) {
-                                            $set('rate_temp', round(1 / $state, 6));
-                                        }
-                                    })
-                                    ->afterStateHydrated(function ($state, callable $set) {
-                                        if ($state && $state > 0) {
-                                            $set('rate_temp', round(1 / $state, 6));
-                                        }
-                                    }),
+                                    ->afterStateUpdated(fn ($state, Set $set) => $set('rate_temp', $state > 0 ? CurrencyRate::invert($state) : null))
+                                    ->afterStateHydrated(fn ($state, Set $set) => $set('rate_temp', $state > 0 ? CurrencyRate::invert($state) : null)),
                                 TextInput::make('rate_temp')
                                     ->label(__('support::filament/resources/currency.form.sections.rates.fields.currency-per-unit', [
                                         'currency' => default_currency_code(),
                                     ]))
-                                    ->readOnly()
-                                    ->dehydrated(false)
-                                    ->default(1.000000),
+                                    ->numeric()
+                                    ->rule('gt:0')
+                                    ->live(onBlur: true)
+                                    ->afterStateUpdated(fn ($state, Set $set) => $set('rate', $state > 0 ? CurrencyRate::invert($state, digits: 15) : null))
+                                    ->dehydrated(false),
                             ]),
                     ]),
             ])

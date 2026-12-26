@@ -47,7 +47,7 @@ class PurchaseHelper
 
     public static function currency(): Currency
     {
-        return Currency::query()->firstOrFail();
+        return static::company()->currency;
     }
 
     public static function partner(): Partner

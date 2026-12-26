@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Webkul\Account\Enums\DisplayType;
+use Webkul\Account\Enums\MoveState;
 use Webkul\Account\Enums\MoveType;
 use Webkul\Account\Enums\PaymentState;
 use Webkul\Account\Models\Move;
@@ -148,4 +149,91 @@ it('marks a foreign-currency invoice paid when settled in its own currency', fun
     expect($invoice->payment_state)->toBe(PaymentState::PAID)
         ->and((float) abs($invoice->amount_residual))->toBe(0.0)
         ->and((float) abs($receivable->amount_residual_currency))->toBe(0.0);
+});
+
+function foreignDocument(MoveType $type, Currency $currency, float $amount = 250, array $overrides = []): Move
+{
+    $isPurchase = in_array($type, [MoveType::IN_INVOICE, MoveType::IN_REFUND]);
+
+    $document = AccountHelper::invoice($type, overrides: array_merge(['currency_id' => $currency->id], $overrides));
+
+    AccountHelper::productLine($document, AccountHelper::account($isPurchase ? 'expense' : 'income'), qty: 1, priceUnit: $amount);
+
+    return $document;
+}
+
+it('books a USD document in rupiah at a rate around 16,000', function (MoveType $type, float $rupiahPerDollar, float $rupiah) {
+    $this->foreign->rates()->delete();
+    AccountHelper::setCurrencyRate($this->foreign, 1 / $rupiahPerDollar);
+
+    $document = AccountHelper::post(foreignDocument($type, $this->foreign));
+
+    $lines = $document->refresh()->lines;
+
+    expect((float) $document->amount_total)->toBe(250.0)
+        ->and((float) $lines->sum(fn ($line) => (float) $line->debit))->toBe($rupiah)
+        ->and((float) $lines->sum(fn ($line) => (float) $line->credit))->toBe($rupiah)
+        ->and((float) abs($lines->firstWhere('display_type', DisplayType::PAYMENT_TERM)->amount_residual))->toBe($rupiah);
+})->with([
+    'customer invoice' => MoveType::OUT_INVOICE,
+    'vendor bill'      => MoveType::IN_INVOICE,
+    'credit note'      => MoveType::OUT_REFUND,
+])->with([
+    '16,000' => [16000, 4000000.0],
+    '16,350' => [16350, 4087500.0],
+]);
+
+it('settles a USD invoice at a rate around 16,000 in full', function () {
+    $this->foreign->rates()->delete();
+    AccountHelper::setCurrencyRate($this->foreign, 1 / 16350);
+
+    $invoice = AccountHelper::post(foreignDocument(MoveType::OUT_INVOICE, $this->foreign));
+
+    AccountHelper::pay($invoice);
+
+    expect($invoice->refresh()->payment_state)->toBe(PaymentState::PAID)
+        ->and((float) $invoice->lines->firstWhere('display_type', DisplayType::PAYMENT_TERM)->amount_residual)->toBe(0.0);
+});
+
+it('refuses to post a foreign document without an exchange rate', function (MoveType $type) {
+    $this->foreign->rates()->delete();
+
+    $document = foreignDocument($type, $this->foreign);
+
+    expect(fn () => AccountHelper::post($document))->toThrow(Exception::class, "There is no {$this->foreign->name} exchange rate");
+
+    expect($document->refresh()->state)->toBe(MoveState::DRAFT);
+})->with([
+    'customer invoice' => MoveType::OUT_INVOICE,
+    'vendor bill'      => MoveType::IN_INVOICE,
+    'credit note'      => MoveType::OUT_REFUND,
+]);
+
+it('refuses a rate that only starts after the invoice date', function () {
+    $this->foreign->rates()->delete();
+    AccountHelper::setCurrencyRate($this->foreign, 1 / 16000, '2026-02-01');
+
+    $invoice = foreignDocument(MoveType::OUT_INVOICE, $this->foreign, overrides: ['invoice_date' => '2026-01-31']);
+
+    expect(fn () => AccountHelper::post($invoice))->toThrow(Exception::class, '2026-01-31');
+});
+
+it('posts the draft at the right amount once the rate is added', function () {
+    $this->foreign->rates()->delete();
+
+    $invoice = foreignDocument(MoveType::OUT_INVOICE, $this->foreign);
+
+    AccountHelper::compute($invoice);
+
+    AccountHelper::setCurrencyRate($this->foreign, 1 / 16000);
+
+    AccountHelper::post($invoice->refresh());
+
+    expect((float) $invoice->refresh()->lines->sum(fn ($line) => (float) $line->debit))->toBe(4000000.0);
+});
+
+it('needs no rate for a document in the company currency', function () {
+    $invoice = AccountHelper::post(foreignDocument(MoveType::OUT_INVOICE, AccountHelper::company()->currency));
+
+    expect($invoice->refresh()->state)->toBe(MoveState::POSTED);
 });

@@ -8,6 +8,7 @@ return [
         'negative-amount'      => 'La facture ne peut pas être confirmée avec un montant total négatif.',
         'date-required'        => 'Veuillez fournir une date de facture/avoir valide pour procéder à la validation de la facture/de l\'avoir.',
         'currency-archived'    => 'Vous ne pouvez pas confirmer une facture avec une devise archivée.',
+        'rate-required'        => 'Aucun taux de change :currency au :date ou avant. Ajoutez le taux dans la devise :currency, puis confirmez à nouveau.',
         'account-deprecated'   => 'Une ou plusieurs lignes de cette facture utilisent des comptes obsolètes.',
         'lines-required'       => 'Veuillez ajouter au moins une ligne à la facture.',
         'draft-state-required' => 'Seules les factures à l\'état brouillon peuvent être confirmées.',

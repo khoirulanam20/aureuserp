@@ -24,7 +24,7 @@ class CurrencyRate extends Model
 
     protected $casts = [
         'name' => 'date',
-        'rate' => 'decimal:6',
+        'rate' => 'decimal:15',
     ];
 
     public function currency()
@@ -49,6 +49,24 @@ class CurrencyRate extends Model
         }
 
         return 1 / $this->rate;
+    }
+
+    /**
+     * The same rate seen from the other currency (16000 becomes 0.0000625), written out without an exponent. A rate is
+     * stored with 15 digits; reading it back uses 9, so 16350 does not return as 16350.0000001.
+     */
+    public static function invert(float $value, int $digits = 9): string
+    {
+        $inverse = 1 / $value;
+
+        $decimals = max(0, min(15, $digits - 1 - (int) floor(log10($inverse))));
+
+        return static::trimZeros(number_format($inverse, $decimals, '.', ''));
+    }
+
+    public static function trimZeros(string $rate): string
+    {
+        return str_contains($rate, '.') ? rtrim(rtrim($rate, '0'), '.') : $rate;
     }
 
     protected static function boot()

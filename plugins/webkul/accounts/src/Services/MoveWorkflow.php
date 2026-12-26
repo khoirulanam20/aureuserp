@@ -288,6 +288,8 @@ class MoveWorkflow
             throw new Exception(__('accounts::account-manager.post-action-validate.currency-archived'));
         }
 
+        $this->assertHasCurrencyRate($move);
+
         if ($move->move_type === MoveType::ENTRY) {
             $balance = $move->lines->sum(fn (MoveLine $line) => (float) $line->debit - (float) $line->credit);
 
@@ -295,6 +297,31 @@ class MoveWorkflow
                 throw new Exception(__('accounts::account-manager.post-action-validate.unbalanced'));
             }
         }
+    }
+
+    /**
+     * Posting without a rate would book the foreign amount as if it were company currency: USD 250 as Rp250.
+     */
+    protected function assertHasCurrencyRate(AccountMove $move): void
+    {
+        if (! $move->isInvoice(true)) {
+            return;
+        }
+
+        $companyCurrency = $move->company->currency;
+
+        $date = $move->invoice_date->toDateString();
+
+        if ($move->currency->hasConversionRate($companyCurrency, $move->currency, $move->company, $date)) {
+            return;
+        }
+
+        $withoutRate = $move->currency_id === default_currency_id() ? $companyCurrency : $move->currency;
+
+        throw new Exception(__('accounts::account-manager.post-action-validate.rate-required', [
+            'currency' => $withoutRate->name,
+            'date'     => $date,
+        ]));
     }
 
     protected function assertNotExchangeDifference(AccountMove $move): void

@@ -8,6 +8,7 @@ return [
         'negative-amount'      => 'A fatura não pode ser confirmada com valor total negativo.',
         'date-required'        => 'Informe uma Data da fatura/reembolso válida para prosseguir com a validação da fatura/reembolso.',
         'currency-archived'    => 'Você não pode confirmar uma fatura com uma moeda arquivada.',
+        'rate-required'        => 'Não há taxa de câmbio de :currency para :date ou antes. Adicione a taxa na moeda :currency e confirme novamente.',
         'account-deprecated'   => 'Uma ou mais linhas desta fatura usam contas obsoletas.',
         'lines-required'       => 'Adicione pelo menos uma linha à fatura.',
         'draft-state-required' => 'Somente faturas em rascunho podem ser confirmadas.',

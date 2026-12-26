@@ -214,3 +214,18 @@ it('applies the uom factor on top of the currency conversion', function () {
 
     expect($price)->toEqualWithDelta(8800.0 * 12, 1);
 });
+
+it('totals a USD order in company currency at a rate around 16,000', function () {
+    $this->orderCurrency->rates()->delete();
+
+    rateFor($this->orderCurrency, 1 / 16350);
+
+    $order = PurchaseHelper::order(['currency_id' => $this->orderCurrency->id, 'currency_rate' => 0]);
+
+    PurchaseHelper::line($order, $this->product, qty: 1, priceUnit: 250);
+
+    PurchaseHelper::compute($order->refresh());
+
+    expect((float) $order->refresh()->total_amount)->toBe(250.0)
+        ->and((float) $order->total_cc_amount)->toBe(4087500.0);
+});

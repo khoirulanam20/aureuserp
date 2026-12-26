@@ -10,6 +10,7 @@ use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
 use Webkul\Support\Filament\Infolists\Components\RepeatableEntry;
 use Webkul\Support\Filament\Infolists\Components\Repeater\TableColumn as InfolistTableColumn;
+use Webkul\Support\Models\CurrencyRate;
 
 class CurrencyInfolist
 {
@@ -84,16 +85,11 @@ class CurrencyInfolist
                                     ->placeholder('-')
                                     ->date('Y-m-d'),
                                 TextEntry::make('rate')
-                                    ->placeholder('-'),
+                                    ->placeholder('-')
+                                    ->formatStateUsing(fn (string $state): string => CurrencyRate::trimZeros($state)),
                                 TextEntry::make('rate_temp')
                                     ->placeholder('-')
-                                    ->getStateUsing(function ($record) {
-                                        if ($record && $record->rate && $record->rate > 0) {
-                                            return round(1 / $record->rate, 6);
-                                        }
-
-                                        return null;
-                                    }),
+                                    ->getStateUsing(fn (CurrencyRate $record): ?string => $record->rate > 0 ? CurrencyRate::invert($record->rate) : null),
                             ]),
                     ]),
             ])

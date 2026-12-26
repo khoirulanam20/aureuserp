@@ -33,7 +33,7 @@ beforeEach(function () {
     SecurityHelper::disableUserEvents();
 
     $this->companyA = Company::query()->firstOrFail();
-    $this->companyB = CompanyHelper::company();
+    $this->companyB = CompanyHelper::company(['currency_id' => $this->companyA->currency_id]);
 
     CompanyHelper::actingAsCompanyUser(
         [$this->companyA, $this->companyB],
