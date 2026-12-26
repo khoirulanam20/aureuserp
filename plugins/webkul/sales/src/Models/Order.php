@@ -152,6 +152,11 @@ class Order extends Model
         return $this->lines->sum('qty_to_invoice');
     }
 
+    public function hasLinesToInvoice(): bool
+    {
+        return $this->lines->contains(fn (OrderLine $line): bool => (float) $line->qty_to_invoice > 0);
+    }
+
     public function campaign()
     {
         return $this->belongsTo(UtmCampaign::class, 'campaign_id');
