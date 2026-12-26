@@ -1,6 +1,7 @@
 <?php
 
 use Filament\Actions\Testing\TestAction;
+use Filament\Forms\Components\Field;
 use Filament\Notifications\Livewire\Notifications;
 use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
@@ -261,6 +262,21 @@ it('rescales a saved draft but keeps the numbers typed before saving', function 
     $edit->call('save')->assertHasNoFormErrors();
 
     expect($order->refresh()->rawMaterialMoves->map(fn ($move) => (float) $move->product_uom_qty)->all())->toBe([500.0, 17.5, 25.0]);
+});
+
+it('labels the weight fields, so they can be told apart on a phone', function () {
+    $order = confirmedMilling($this);
+    $row = 'rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id;
+
+    $labelled = fn (string $label): Closure => fn (Field $field): bool => ! $field->isLabelHidden() && $field->getLabel() === $label;
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->assertFormFieldExists("$row.product_uom_qty", $labelled('To Consume'))
+        ->assertFormFieldExists("$row.quantity", $labelled('Quantity'))
+        ->assertFormFieldExists("$row.uom_id", $labelled('UoM'));
+
+    millingForm($this)
+        ->assertFormFieldExists('actual_byproducts.byproduct-'.$this->ashByproduct->id.'.to_produce', $labelled('To Produce'));
 });
 
 it('does not rescale a confirmed order', function () {

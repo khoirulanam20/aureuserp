@@ -781,7 +781,7 @@ class ManufacturingOrderForm
                     }),
                 Hidden::make('display_forecast'),
                 Select::make('product_id')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.component'))
                     ->relationship(
                         'product',
                         'name',
@@ -833,7 +833,7 @@ class ManufacturingOrderForm
                     ->required()
                     ->disabled(fn ($record): bool => $record instanceof Move && $record->id && $record->state !== MoveState::DRAFT),
                 TextEntry::make('rendered_display_from')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.from'))
                     ->state(function (Get $get): string {
                         $sourceLocation = Location::query()->withTrashed()->find($get('source_location_id'));
 
@@ -844,7 +844,7 @@ class ManufacturingOrderForm
                         return (string) ($get('display_from') ?: '—');
                     }),
                 TextInput::make('product_uom_qty')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.to-consume'))
                     ->numeric()
                     ->minValue(0)
                     ->default(0)
@@ -869,7 +869,7 @@ class ManufacturingOrderForm
                     })
                     ->disabled(fn ($record): bool => $record instanceof Move && $record->id && ($record->state !== MoveState::DRAFT || static::isWeighingLocked($record->rawMaterialOrder))),
                 TextInput::make('quantity')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.quantity'))
                     ->numeric()
                     ->minValue(0)
                     ->maxValue(99999999999)
@@ -884,7 +884,7 @@ class ManufacturingOrderForm
                     ->disabled(fn ($record): bool => ! ($record instanceof Move && $record->id) || in_array($record->state, [MoveState::DONE, MoveState::CANCELED]) || static::isWeighingLocked($record->rawMaterialOrder)),
                 // ->suffixAction(fn (Move $record) => static::getMoveLinesAction($record)),
                 Select::make('uom_id')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.uom'))
                     ->default(fn (Get $get): ?int => Product::query()->withTrashed()->find($get('product_id'))?->uom_id)
                     ->relationship(
                         'uom',
@@ -905,7 +905,7 @@ class ManufacturingOrderForm
                     ->required()
                     ->disabled(fn ($record): bool => $record instanceof Move && $record->id && $record->state !== MoveState::DRAFT),
                 TextEntry::make('rendered_display_forecast')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.columns.forecast'))
                     ->state(fn (Get $get): string => (string) ($get('display_forecast') ?: '—')),
             ]);
     }
@@ -1433,9 +1433,9 @@ class ManufacturingOrderForm
                 Hidden::make('is_quantity_typed')
                     ->dehydrated(false),
                 TextEntry::make('product')
-                    ->hiddenLabel(),
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.product')),
                 TextInput::make('to_produce')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.to-produce'))
                     ->numeric()
                     ->minValue(0)
                     ->step('0.0001')
@@ -1444,7 +1444,7 @@ class ManufacturingOrderForm
                     ->disabled(fn ($livewire): bool => static::isWeighingLocked($livewire->record ?? null))
                     ->required(),
                 TextEntry::make('uom')
-                    ->hiddenLabel()
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.by-products.columns.uom'))
                     ->placeholder('—'),
             ]);
     }
