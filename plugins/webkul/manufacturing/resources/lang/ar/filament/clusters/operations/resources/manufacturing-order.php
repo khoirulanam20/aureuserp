@@ -54,6 +54,17 @@ return [
                     'forecast'                        => 'التوقع',
                 ],
                 'actions' => [
+                    'create-purchase'            => 'إنشاء طلب شراء',
+                    'create-manufacturing-order' => [
+                        'label'               => 'إنشاء أمر تصنيع',
+                        'description'         => 'سيتم إنشاء أمر تصنيع كمسودة للكمية الناقصة من هذا المكون.',
+                        'notification'        => 'تم إنشاء مسودة أمر التصنيع :order',
+                        'open'                => 'فتح',
+                        'no-bill-of-material' => [
+                            'title' => 'لا يمكن إنشاء أمر تصنيع',
+                            'body'  => 'المنتج :product ليس له قائمة مواد. أنشئ واحدة أولاً.',
+                        ],
+                    ],
                     'create-purchase' => 'إنشاء طلب شراء',
                     'on-order'        => 'قيد الطلب: :quantity :uom (:orders)',
                 ],

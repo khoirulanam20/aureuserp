@@ -4,6 +4,9 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\MoveState;
+use Webkul\Inventory\Enums\OperationState;
+use Webkul\Inventory\Enums\ProductTracking;
+use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Product as InventoryProduct;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Models\Order;
@@ -70,14 +73,14 @@ beforeEach(function () {
     };
 });
 
-it('creates a confirmed manufacturing order chained to the delivery when a sale order is confirmed', function () {
+it('creates a draft manufacturing order chained to the delivery when a sale order is confirmed', function () {
     ($this->useManufactureRoute)($this->briquette);
 
     $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
 
     $manufacturingOrder = Order::query()->where('sale_order_id', $saleOrder->id)->sole();
 
-    expect($manufacturingOrder->state)->toBe(ManufacturingOrderState::CONFIRMED)
+    expect($manufacturingOrder->state)->toBe(ManufacturingOrderState::DRAFT)
         ->and($manufacturingOrder->product_id)->toBe($this->briquette->id)
         ->and((float) $manufacturingOrder->quantity)->toBe(5.0)
         ->and($manufacturingOrder->origin)->toContain($saleOrder->name)
@@ -97,10 +100,79 @@ it('makes the delivery ready once the manufacturing order is done', function () 
 
     $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
 
-    ManufacturingHelper::produce(Order::query()->where('sale_order_id', $saleOrder->id)->sole());
+    ManufacturingHelper::produce(ManufacturingHelper::confirm(Order::query()->where('sale_order_id', $saleOrder->id)->sole()));
 
     expect(SaleHelper::customerDelivery($saleOrder->refresh())->moves->first()->refresh()->state)
         ->toBe(MoveState::ASSIGNED);
+});
+
+it('keeps the delivery chained when the draft manufacturing order is edited before production', function () {
+    ($this->useManufactureRoute)($this->briquette);
+
+    InventoryHelper::addProductQuantity(InventoryProduct::query()->find($this->charcoal->id), $this->warehouse->lotStockLocation, 20);
+
+    $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
+
+    $manufacturingOrder = Order::query()->where('sale_order_id', $saleOrder->id)->sole();
+
+    $manufacturingOrder->update(['quantity' => 6]);
+
+    $manufacturingOrder->update(['quantity' => 5]);
+
+    $deliveryMove = SaleHelper::customerDelivery($saleOrder->refresh())->moves->first();
+
+    expect($manufacturingOrder->finishedMoves()->sole()->moveDestinations->pluck('id')->all())->toBe([$deliveryMove->id]);
+
+    ManufacturingHelper::produce(ManufacturingHelper::confirm($manufacturingOrder));
+
+    expect($deliveryMove->refresh()->state)->toBe(MoveState::ASSIGNED)
+        ->and($deliveryMove->operation->state)->toBe(OperationState::ASSIGNED);
+});
+
+it('reserves the produced lot when an edited manufacturing order yields less than ordered', function () {
+    ($this->useManufactureRoute)($this->briquette);
+
+    $this->briquette->update(['tracking' => ProductTracking::LOT]);
+
+    InventoryHelper::addProductQuantity(InventoryProduct::query()->find($this->charcoal->id), $this->warehouse->lotStockLocation, 200);
+
+    $saleOrder = ($this->confirmOrderFor)($this->briquette, 100);
+
+    $manufacturingOrder = Order::query()->where('sale_order_id', $saleOrder->id)->sole();
+
+    $manufacturingOrder->update(['quantity' => 98]);
+
+    $manufacturingOrder = ManufacturingHelper::produce(ManufacturingHelper::confirm($manufacturingOrder));
+
+    $deliveryMove = SaleHelper::customerDelivery($saleOrder->refresh())->moves->first();
+
+    expect($deliveryMove->state)->toBe(MoveState::PARTIALLY_ASSIGNED)
+        ->and((float) $deliveryMove->quantity)->toBe(98.0)
+        ->and($deliveryMove->lines->pluck('lot_id')->all())->toBe([$manufacturingOrder->producing_lot_id])
+        ->and($deliveryMove->operation->state)->toBe(OperationState::ASSIGNED);
+});
+
+it('relinks a delivery that already lost its manufacturing order so its stock can be reserved', function () {
+    ($this->useManufactureRoute)($this->briquette);
+
+    InventoryHelper::addProductQuantity(InventoryProduct::query()->find($this->charcoal->id), $this->warehouse->lotStockLocation, 10);
+
+    $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
+
+    $manufacturingOrder = Order::query()->where('sale_order_id', $saleOrder->id)->sole();
+
+    $manufacturingOrder->finishedMoves()->sole()->moveDestinations()->detach();
+
+    ManufacturingHelper::produce(ManufacturingHelper::confirm($manufacturingOrder));
+
+    $delivery = SaleHelper::customerDelivery($saleOrder->refresh());
+
+    expect(Inventory::reserveTransfer($delivery)->refresh()->state)->toBe(OperationState::WAITING);
+
+    (require base_path('plugins/webkul/manufacturing/database/migrations/2026_12_26_000001_relink_deliveries_to_manufacturing_orders.php'))->up();
+
+    expect(Inventory::reserveTransfer($delivery->refresh())->refresh()->state)->toBe(OperationState::ASSIGNED)
+        ->and((float) $delivery->moves()->sole()->quantity)->toBe(5.0);
 });
 
 it('does not create a manufacturing order for a product without the manufacture route', function () {

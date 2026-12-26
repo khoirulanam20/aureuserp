@@ -12,8 +12,9 @@ use Webkul\Manufacturing\Models\Product;
 class ProcurementRunner extends BaseProcurementRunner
 {
     /**
-     * Create and confirm one manufacturing order per procurement reaching a
+     * Create one draft manufacturing order per procurement reaching a
      * "Manufacture" rule, linked back to the sale order of the procurement group.
+     * It stays draft so it can still be edited before being confirmed manually.
      *
      * @param  Collection<int, array{0: ProcurementRequest, 1: Rule}>  $pairs
      */
@@ -36,7 +37,7 @@ class ProcurementRunner extends BaseProcurementRunner
 
             $group = $request->options->procurementGroup();
 
-            $order = app(SaleOrderManufacturer::class)->createManufacturingOrder(
+            app(SaleOrderManufacturer::class)->createManufacturingOrder(
                 $product,
                 BillOfMaterial::query()->withTrashed()->find($billOfMaterialId),
                 $request->uom->computeQuantity($request->quantity, $product->uom, roundingMethod: 'HALF-UP'),
@@ -49,8 +50,6 @@ class ProcurementRunner extends BaseProcurementRunner
                 ],
                 $request->options->destinationMoves(),
             );
-
-            app(OrderWorkflow::class)->confirm($order);
         }
 
         if ($errors !== []) {

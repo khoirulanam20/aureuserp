@@ -910,6 +910,31 @@ class Order extends Model
                 $this->finishedMoves()->create($moveFinishedValues);
             }
         }
+
+        $this->chainFinishedMovesToDestinations();
+    }
+
+    /**
+     * Chain the finished product to the moves waiting for this order. Editing a draft order recreates
+     * its finished moves, which drops the links and leaves the delivery waiting forever.
+     */
+    public function chainFinishedMovesToDestinations(): void
+    {
+        $destinationIds = $this->moveDestinations()
+            ->where('product_id', $this->product_id)
+            ->whereNotIn('state', [MoveState::DONE, MoveState::CANCELED])
+            ->pluck('id');
+
+        if ($destinationIds->isEmpty()) {
+            return;
+        }
+
+        $this->finishedMoves()
+            ->where('product_id', $this->product_id)
+            ->whereNull('byproduct_id')
+            ->where('state', '!=', MoveState::CANCELED)
+            ->get()
+            ->each(fn (Move $move) => $move->moveDestinations()->syncWithoutDetaching($destinationIds));
     }
 
     public function linkWorkOrdersAndMoves(): void

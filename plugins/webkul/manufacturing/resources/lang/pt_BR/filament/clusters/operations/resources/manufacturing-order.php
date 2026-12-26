@@ -54,6 +54,17 @@ return [
                     'forecast'                        => 'Previsão',
                 ],
                 'actions' => [
+                    'create-purchase'            => 'Criar compra',
+                    'create-manufacturing-order' => [
+                        'label'               => 'Criar ordem de fabricação',
+                        'description'         => 'Uma ordem de fabricação em rascunho será criada para a quantidade faltante deste componente.',
+                        'notification'        => 'Ordem de fabricação :order criada em rascunho',
+                        'open'                => 'Abrir',
+                        'no-bill-of-material' => [
+                            'title' => 'Não é possível criar a ordem de fabricação',
+                            'body'  => ':product não tem lista de materiais. Crie uma primeiro.',
+                        ],
+                    ],
                     'create-purchase' => 'Criar compra',
                     'on-order'        => 'Em pedido: :quantity :uom (:orders)',
                 ],
