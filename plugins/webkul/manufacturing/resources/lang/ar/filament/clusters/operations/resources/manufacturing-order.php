@@ -55,6 +55,7 @@ return [
                 ],
                 'actions' => [
                     'create-purchase' => 'إنشاء طلب شراء',
+                    'on-order'        => 'قيد الطلب: :quantity :uom (:orders)',
                 ],
             ],
             'work-orders' => [

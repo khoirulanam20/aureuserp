@@ -36,6 +36,8 @@ return [
         'serial-number-already-produced'           => 'Ce numéro de série pour le produit :product a déjà été produit',
         'byproduct-serial-number-already-produced' => 'Le numéro de série :number utilisé pour le sous-produit :product a déjà été produit',
         'component-serial-number-consumed'         => 'Le numéro de série :number utilisé pour le composant :component a déjà été consommé',
+        'insufficient-component-stock'             => 'Stock insuffisant pour produire cet ordre : :components. Réceptionnez le stock ou réduisez d\'abord la quantité.',
+        'insufficient-component-stock-item'        => ':component (requis :required :uom, en stock :available :uom)',
         'multiple-component-lots'                  => 'Cet ordre de fabrication utilise des quantités réelles et doit consommer un seul lot, mais ses composants en utilisent plusieurs : :lots',
         'total-loss-warning'                       => 'Lot :lot : la perte totale :total_loss dépasse la limite de :limit%. Perte du procédé : :process_loss.',
         'weighing-approved'                        => ':role a approuvé la pesée.',

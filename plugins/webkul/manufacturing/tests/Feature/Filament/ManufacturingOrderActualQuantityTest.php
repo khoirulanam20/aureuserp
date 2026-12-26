@@ -2,9 +2,11 @@
 
 use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Livewire\Notifications;
+use Filament\Notifications\Notification;
 use Filament\Notifications\NotificationMailbox;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\ProductTracking;
 use Webkul\Inventory\Models\ProductQuantity;
@@ -369,3 +371,152 @@ it('keeps the consumed quantity typed together with the quantity producing', fun
     'typed on a bill of material with ratio'  => [false, ['producing' => 1000, 'consumed' => 1100], 1100.0],
     'left alone, so it follows the producing' => [true, ['producing' => 500], 600.0],
 ]);
+
+/**
+ * Confirmed milling order planned at 80 from 100 weighed charcoal of one lot.
+ */
+function confirmedMilling(object $test, float $stock = 100, float $ash = 0, float $mogolan = 0): Order
+{
+    $test->bom->update(['consumption' => BillOfMaterialConsumption::WARNING]);
+
+    InventoryHelper::stockUp($test->charcoal, $test->stock, $stock, InventoryHelper::lot($test->charcoal, 'ARANG-001')->id);
+
+    weigh($test, millingForm($test), charcoal: 100, ground: 80, ash: $ash, mogolan: $mogolan)
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    return ManufacturingHelper::confirm(Order::query()->latest('id')->firstOrFail())->refresh();
+}
+
+function saveProducing(Order $order, float $producing, ?float $consumed = null): mixed
+{
+    $page = Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->set('data.quantity_producing', $producing);
+
+    if ($consumed !== null) {
+        $page->set('data.rawMaterialMoves.record-'.$order->rawMaterialMoves->first()->id.'.quantity', $consumed);
+    }
+
+    return $page->call('save');
+}
+
+function onHandPerLot(object $test, $product): array
+{
+    return ProductQuantity::query()
+        ->where('product_id', $product->id)
+        ->where('location_id', $test->stock->id)
+        ->with('lot')
+        ->get()
+        ->mapWithKeys(fn (ProductQuantity $quant) => [$quant->lot?->name ?? 'none' => (float) $quant->quantity])
+        ->all();
+}
+
+it('produces more than planned into the charcoal lot without taking more charcoal than weighed', function () {
+    $order = confirmedMilling($this, ash: 10, mogolan: 5);
+
+    saveProducing($order, 82)->assertHasNoFormErrors();
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->callAction('done');
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and($order->getConsumptionIssues())->toBeEmpty()
+        ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(100.0)
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(0.0)
+        ->and(onHandPerLot($this, $this->ground))->toBe(['ARANG-001' => 82.0])
+        ->and(onHandPerLot($this, $this->ash))->toBe(['ARANG-001' => 10.0])
+        ->and(onHandPerLot($this, $this->mogolan))->toBe(['ARANG-001' => 5.0]);
+});
+
+it('produces more briquettes than planned from ground charcoal and chemicals', function () {
+    $briquette = ManufacturingHelper::product(['name' => 'Briket', 'tracking' => ProductTracking::LOT]);
+    $chemical = ManufacturingHelper::product(['name' => 'Tapioka']);
+    $bom = ManufacturingHelper::bom($briquette, [[$this->ground, 1], [$chemical, 0.05]], [
+        'operation_type_id'    => $this->warehouse->manu_type_id,
+        'uses_actual_quantity' => true,
+    ]);
+
+    InventoryHelper::stockUp($this->ground, $this->stock, 1000, InventoryHelper::lot($this->ground, 'GILING-001')->id);
+    InventoryHelper::stockUp($chemical, $this->stock, 50);
+
+    $order = ManufacturingHelper::order($this->warehouse, $briquette, $bom, 1000);
+    $order->update(['producing_lot_id' => null]);
+    ManufacturingHelper::confirm($order);
+
+    saveProducing($order->refresh(), 1010)->assertHasNoFormErrors();
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->callAction('done');
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and(onHandPerLot($this, $briquette))->toBe([$order->producingLot->name => 1010.0])
+        ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(0.0)
+        ->and(InventoryHelper::onHand($chemical, $this->stock))->toBe(0.0);
+});
+
+it('still scales the components of a ratio bill of material when more is produced', function () {
+    $order = confirmedMilling($this, stock: 200);
+    $this->bom->update(['uses_actual_quantity' => false]);
+
+    $order->refresh()->update(['quantity_producing' => 100]);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction('done');
+
+    expect((float) $order->refresh()->rawMaterialMoves->first()->quantity)->toBe(125.0);
+});
+
+it('rejects a quantity producing above the charcoal consumed, and saves the corrected one', function () {
+    $order = confirmedMilling($this, stock: 200, ash: 10, mogolan: 5);
+
+    $page = saveProducing($order, 150)->assertHasFormErrors(['quantity_producing']);
+
+    expect((float) $order->refresh()->quantity_producing)->toBe(0.0)
+        ->and((float) $order->rawMaterialMoves->first()->quantity)->toBe(100.0)
+        ->and((bool) $order->rawMaterialMoves->first()->is_picked)->toBeFalse();
+
+    $page->set('data.quantity_producing', 86)->call('save')->assertHasFormErrors(['quantity_producing']);
+
+    $page->set('data.quantity_producing', 85)->call('save')->assertHasNoFormErrors();
+
+    expect((float) $order->refresh()->quantity_producing)->toBe(85.0);
+});
+
+it('compares the output with the consumption the operator typed', function () {
+    $order = confirmedMilling($this, stock: 200);
+
+    $page = saveProducing($order, 105, consumed: 102)->assertHasFormErrors(['quantity_producing']);
+
+    $page->set('data.quantity_producing', 101)->call('save')->assertHasNoFormErrors();
+
+    expect((float) $order->refresh()->rawMaterialMoves->first()->quantity)->toBe(102.0)
+        ->and((float) $order->quantity_producing)->toBe(101.0);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->call('save')
+        ->assertHasNoFormErrors();
+});
+
+it('refuses Produce when the output is above the charcoal consumed', function () {
+    $order = confirmedMilling($this, stock: 200);
+
+    $order->update(['quantity_producing' => 150]);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
+        ->callAction('done')
+        ->assertNotified(
+            Notification::make()->danger()->body('Output (150) cannot exceed the components consumed (100).')
+        );
+
+    expect(fn () => ManufacturingHelper::produce($order, 150))
+        ->toThrow(ValidationException::class, 'Output (150) cannot exceed the components consumed (100).')
+        ->and($order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(200.0)
+        ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(0.0);
+});
+
+it('does not mistake the rounding of a partial output for too much output', function () {
+    $order = confirmedMilling($this, ash: 13.33, mogolan: 6.67);
+
+    foreach ([33.33, 47.77, 11.11] as $producing) {
+        saveProducing($order, $producing)->assertHasNoFormErrors();
+    }
+});

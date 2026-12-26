@@ -36,6 +36,8 @@ return [
         'serial-number-already-produced'           => 'الرقم التسلسلي للمنتج :product تم إنتاجه بالفعل',
         'byproduct-serial-number-already-produced' => 'الرقم التسلسلي :number المستخدم للمنتج الثانوي :product تم إنتاجه بالفعل',
         'component-serial-number-consumed'         => 'الرقم التسلسلي :number المستخدم للمكوّن :component تم استهلاكه بالفعل',
+        'insufficient-component-stock'             => 'المخزون غير كافٍ لإنتاج هذا الأمر: :components. استلم المخزون أو خفّض الكمية أولاً.',
+        'insufficient-component-stock-item'        => ':component (المطلوب :required :uom، المتوفر :available :uom)',
         'multiple-component-lots'                  => 'يستخدم أمر التصنيع هذا الكميات الفعلية ويجب أن يستهلك دفعة واحدة، لكن مكوناته تستخدم عدة دفعات: :lots',
         'total-loss-warning'                       => 'الدفعة :lot: إجمالي الفاقد :total_loss أعلى من الحد :limit%. فاقد العملية: :process_loss.',
         'weighing-approved'                        => 'وافق :role على الوزن.',

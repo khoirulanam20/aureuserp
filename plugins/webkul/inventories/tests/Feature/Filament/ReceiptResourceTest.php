@@ -4,12 +4,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\OperationState;
+use Webkul\Inventory\Enums\OperationType as OperationTypeEnum;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Filament\Clusters\Operations\Actions as OperationActions;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\CreateReceipt;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\EditReceipt;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\ListReceipts;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\ViewReceipt;
+use Webkul\Inventory\Models\OperationType;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 
@@ -49,6 +51,27 @@ it('renders the receipt create page', function () {
     FilamentHelper::actingAs(['view_any_inventory_receipt', 'create_inventory_receipt']);
 
     Livewire::test(CreateReceipt::class)->assertOk();
+});
+
+it('defaults a new receipt to the oldest operation type once other warehouses exist', function () {
+    FilamentHelper::actingAs(['view_any_inventory_receipt', 'create_inventory_receipt']);
+
+    InventoryHelper::warehouse();
+
+    $operationTypes = OperationType::where('type', OperationTypeEnum::INCOMING)
+        ->where('company_id', InventoryHelper::company()->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($operationTypes->count())->toBeGreaterThan(1);
+
+    $oldest = $operationTypes->first();
+
+    $oldest->update(['name' => $oldest->name.' Updated']);
+
+    Livewire::test(CreateReceipt::class)
+        ->assertOk()
+        ->assertSet('data.operation_type_id', $oldest->id);
 });
 
 it('lists a receipt with its key columns for authorized users', function () {

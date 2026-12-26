@@ -7,6 +7,9 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Webkul\Account\Enums\TypeTaxUse;
 use Webkul\Account\Models\Tax;
+use Webkul\Inventory\Enums\MoveState;
+use Webkul\Inventory\Models\Location;
+use Webkul\Inventory\Models\Move;
 use Webkul\Inventory\Models\Rule;
 use Webkul\Inventory\Support\ProcurementRequest;
 use Webkul\PluginManager\Package;
@@ -14,6 +17,7 @@ use Webkul\Purchase\Enums\OrderState;
 use Webkul\Purchase\Enums\QtyReceivedMethod;
 use Webkul\Purchase\Facades\PurchaseOrder as PurchaseOrderFacade;
 use Webkul\Purchase\Models\Order;
+use Webkul\Purchase\Models\OrderLine;
 use Webkul\Purchase\Models\Product;
 use Webkul\Purchase\Models\ProductSupplier;
 use Webkul\Support\Models\Company;
@@ -118,6 +122,86 @@ class ProcurementPurchaser
                 ],
             ],
         ];
+    }
+
+    /**
+     * Lines already buying the products for an origin (a manufacturing order name) whose goods are still to come.
+     * Orders of every user count, so two people cannot buy the same shortage unnoticed.
+     *
+     * @param  array<int, int>  $productIds
+     * @return Collection<int, OrderLine>
+     */
+    public function openLines(?string $origin, array $productIds, ?int $companyId): Collection
+    {
+        if (blank($origin) || $productIds === []) {
+            return collect();
+        }
+
+        $orders = Order::query()
+            ->withoutGlobalScopes()
+            ->where('origin', $origin)
+            ->where('company_id', $companyId)
+            ->where('state', '!=', OrderState::CANCELED)
+            ->orderBy('id')
+            ->get()
+            ->keyBy('id');
+
+        if ($orders->isEmpty()) {
+            return collect();
+        }
+
+        return OrderLine::query()
+            ->withoutGlobalScopes()
+            ->with(['uom', 'product.uom', 'inventoryMoves.destinationLocation'])
+            ->whereIn('order_id', $orders->keys())
+            ->whereIn('product_id', $productIds)
+            ->orderBy('id')
+            ->get()
+            ->each(fn (OrderLine $line) => $line->setRelation('order', $orders->get($line->order_id)))
+            ->filter(fn (OrderLine $line) => $this->openQuantity($line) > 0)
+            ->values();
+    }
+
+    /**
+     * Quantity of an order line still to come, in the product UoM. A cancelled receipt is not coming anymore.
+     */
+    public function openQuantity(OrderLine $line): float
+    {
+        $ordered = $line->uom->computeQuantity((float) $line->product_qty, $line->product->uom, roundingMethod: 'HALF-UP');
+
+        $isConfirmed = in_array($line->order->state, [OrderState::PURCHASE, OrderState::DONE], true);
+
+        if (! $isConfirmed || ! Package::isPluginInstalled('inventories') || $line->inventoryMoves->isEmpty()) {
+            $received = $line->uom->computeQuantity((float) $line->qty_received, $line->product->uom, roundingMethod: 'HALF-UP');
+
+            return max($ordered - $received, 0);
+        }
+
+        $incoming = $line->inventoryMoves
+            ->reject(fn (Move $move) => $move->isPurchaseReturn())
+            ->sum(fn (Move $move) => $this->incomingQuantity($move, $line->order->operationType?->warehouse?->lotStockLocation));
+
+        return min((float) $incoming, $ordered);
+    }
+
+    /**
+     * Quantity a receipt has not brought to stock yet, following the next steps of a multi-step receipt.
+     */
+    protected function incomingQuantity(Move $move, ?Location $stock): float
+    {
+        if ($move->state === MoveState::CANCELED) {
+            return 0;
+        }
+
+        if ($move->state !== MoveState::DONE) {
+            return (float) $move->product_qty;
+        }
+
+        if (! $stock || $move->destinationLocation->isDescendantOf($stock)) {
+            return 0;
+        }
+
+        return (float) $move->moveDestinations->sum(fn (Move $next) => $this->incomingQuantity($next, $stock));
     }
 
     protected function addToDraft(ProcurementRequest $request, Rule $rule, Product $product, float $quantity, ProductSupplier $seller, ?int $companyId): void

@@ -303,7 +303,8 @@ it('creates a company customer when the lead has a company name', function () {
         ->and($partner->city)->toBe('Cypress Creek')
         ->and($partner->zip)->toBe('12345')
         ->and($partner->company_id)->toBe($lead->company_id)
-        ->and($partner->creator_id)->toBe($user->id);
+        ->and($partner->creator_id)->toBe($user->id)
+        ->and((int) $partner->customer_rank)->toBe(1);
 });
 
 it('creates an individual customer when the lead has no company name', function () {

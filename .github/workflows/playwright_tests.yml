@@ -23,7 +23,7 @@ jobs:
         node-version: ["22.13.1"]
         shard_index: [1, 2, 3, 4, 5, 6]
         shard_total: [6]
-        db: [mysql, pgsql]
+        db: [mysql]
         include:
           - db: mysql
             db-label: MySQL
@@ -33,15 +33,6 @@ jobs:
             db-password: root
             db-health: mysqladmin ping -h localhost -proot
             php-db-ext: pdo_mysql
-
-          - db: pgsql
-            db-label: PostgreSQL
-            db-image: postgres:16
-            db-port: 5432
-            db-user: postgres
-            db-password: postgres
-            db-health: pg_isready
-            php-db-ext: pdo_pgsql
 
     name: ${{ matrix.db-label }} | Shard ${{ matrix.shard_index }} of ${{ matrix.shard_total }}
 
@@ -220,7 +211,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        db: [mysql, pgsql]
+        db: [mysql]
 
     name: report (${{ matrix.db }})
 

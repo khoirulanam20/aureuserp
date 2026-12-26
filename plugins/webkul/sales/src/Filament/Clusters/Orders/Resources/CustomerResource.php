@@ -3,8 +3,10 @@
 namespace Webkul\Sale\Filament\Clusters\Orders\Resources;
 
 use BackedEnum;
+use Closure;
 use Filament\Resources\Pages\Page;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 use Webkul\Invoice\Filament\Clusters\Customers\Resources\CustomerResource as BaseCustomerResource;
 use Webkul\Sale\Filament\Clusters\Orders;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\CustomerResource\Pages\CreateCustomer;
@@ -31,6 +33,16 @@ class CustomerResource extends BaseCustomerResource
     protected static ?string $cluster = Orders::class;
 
     protected static ?int $navigationSort = 3;
+
+    /**
+     * Limits a partner dropdown to customers, keeping the partner already selected on an existing record.
+     */
+    public static function onlyCustomers(int|string|null $selected = null): Closure
+    {
+        return fn (Builder $query): Builder => $query
+            ->where('partners_partners.customer_rank', '>', 0)
+            ->when(filled($selected), fn (Builder $query): Builder => $query->orWhere('partners_partners.id', $selected));
+    }
 
     public static function getModelLabel(): string
     {

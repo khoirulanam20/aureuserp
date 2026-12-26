@@ -100,6 +100,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Number Locale
+    |--------------------------------------------------------------------------
+    |
+    | The locale used to format money amounts and numbers. It is independent
+    | from the interface language, so figures look the same for every user.
+    |
+    */
+
+    'number_locale' => env('APP_NUMBER_LOCALE', 'id_ID'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Supported Locales
     |--------------------------------------------------------------------------
     |

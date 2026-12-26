@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -20,6 +21,7 @@ use Webkul\Purchase\Models\ProductSupplier;
 use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Security\Enums\PermissionType;
 use Webkul\Security\Models\User;
+use Webkul\Support\Models\Currency;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -80,6 +82,31 @@ it('finds a purchase order by searching its number', function () {
     Livewire::test(ListPurchaseOrders::class)
         ->searchTable($order->name)
         ->assertCanSeeTableRecords([$order]);
+});
+
+it('shows amounts and quantities in the Indonesian format', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'view_purchase_purchase::order']);
+
+    $rupiah = Currency::findByCode('IDR');
+
+    $order = purchaseOrderRecord($user->id);
+    $order->update(['operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+
+    $line = PurchaseHelper::line($order->refresh(), PurchaseHelper::product(), qty: 1500, priceUnit: 30000);
+
+    $order->update(['currency_id' => $rupiah->id, 'untaxed_amount' => 45000000, 'total_amount' => 45000000]);
+    $line->update(['currency_id' => $rupiah->id]);
+
+    Livewire::test(ListPurchaseOrders::class)
+        ->assertSee("Rp\u{00a0}45.000.000")
+        ->assertDontSee('45,000,000');
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
+        ->assertOk()
+        ->assertSee("Rp\u{00a0}30.000")
+        ->assertSee('1.500')
+        ->assertDontSee('30,000.00')
+        ->assertDontSee('1500.0000');
 });
 
 it('confirms a draft RFQ into a purchase order through the action', function () {
@@ -258,6 +285,81 @@ it('prefills the create page from a Create Purchase link', function () {
         ->and((float) $line['price_unit'])->toBe(25.0);
 });
 
+/**
+ * The create page as opened from the Create Purchase link of MO/00009.
+ */
+function createPurchaseLink($product)
+{
+    return Livewire::withQueryParams(['product_id' => $product->id, 'qty' => 7, 'origin' => 'MO/00009'])
+        ->test(CreatePurchaseOrder::class)
+        ->assertOk()
+        ->fillForm([
+            'partner_id'        => PurchaseHelper::partner()->id,
+            'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+        ]);
+}
+
+function openPurchase($product, ?string $origin = 'MO/00009'): Order
+{
+    $order = PurchaseHelper::order(['origin' => $origin, 'user_id' => User::factory()->create()->id]);
+
+    PurchaseHelper::line($order, $product, 7, 10);
+
+    return $order;
+}
+
+it('warns when the linked order already has an open purchase, without blocking a second one', function () {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    openPurchase($product);
+
+    createPurchaseLink($product)
+        ->assertNotified('Purchase already in progress for MO/00009')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(2);
+});
+
+it('holds the first save when another purchase appeared after the page was opened', function () {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    $page = createPurchaseLink($product)->assertNotNotified('Purchase already in progress for MO/00009');
+
+    openPurchase($product);
+
+    $page->call('create')->assertNotified('Purchase already in progress for MO/00009');
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(1);
+
+    $page->call('create')->assertHasNoFormErrors();
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(2);
+});
+
+it('saves without a warning when the open purchase is for something else', function (?string $origin, bool $sameProduct) {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    openPurchase($sameProduct ? $product : PurchaseHelper::product(), $origin);
+
+    createPurchaseLink($product)
+        ->call('create')
+        ->assertHasNoFormErrors()
+        ->assertNotNotified('Purchase already in progress for MO/00009');
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe($origin === 'MO/00009' ? 2 : 1);
+})->with([
+    'no origin'     => [null, true],
+    'other origin'  => ['MO/00010', true],
+    'other product' => ['MO/00009', false],
+]);
+
 it('shows the freight on the purchase order view page', function () {
     $user = FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'view_purchase_purchase::order']);
 
@@ -265,7 +367,8 @@ it('shows the freight on the purchase order view page', function () {
 
     Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
         ->assertOk()
-        ->assertSee('1,500.00');
+        ->assertSee('1.500')
+        ->assertDontSee('1,500.00');
 });
 
 function purchaserWithApprovalOn(bool $approvalEnabled = true): User
@@ -362,4 +465,76 @@ it('names the confirm button and its notification after what happens to the orde
     'purchaser sends a draft for approval' => [OrderState::DRAFT, false, 'Confirm Order', 'Order sent for approval', OrderState::TO_APPROVE],
     'approver approves a waiting order'    => [OrderState::TO_APPROVE, true, 'Approve', 'Order approved', OrderState::PURCHASE],
     'approver confirms a draft'            => [OrderState::DRAFT, true, 'Confirm Order', 'Order confirmed', OrderState::PURCHASE],
+]);
+
+function draftToConfirm(User $user, array $lines, array $overrides = []): Order
+{
+    $order = PurchaseHelper::order(array_merge([
+        'user_id'           => $user->id,
+        'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+    ], $overrides));
+
+    foreach ($lines as [$name, $price, $discount]) {
+        PurchaseHelper::line($order, PurchaseHelper::product(['name' => $name]), qty: 10, priceUnit: $price, discount: $discount);
+    }
+
+    return PurchaseHelper::compute($order);
+}
+
+it('refuses to confirm an order with a line that costs nothing', function (array $lines) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, $lines);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->callAction(ConfirmAction::class)
+        ->assertNotified(
+            Notification::make()->danger()->body('Fill in and save a price before confirming. No price on: Hasil Giling')
+        );
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT)
+        ->and($order->operations()->count())->toBe(0);
+})->with([
+    'no price'             => [[['Hasil Giling', 0, 0]]],
+    'next to a price'      => [[['Arang', 10500, 0], ['Hasil Giling', 0, 0]]],
+    'fully discounted'     => [[['Hasil Giling', 10500, 100]]],
+]);
+
+it('confirms the order once the price is filled in', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, [['Hasil Giling', 0, 0]]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+
+    $order->lines()->sole()->update(['price_unit' => 9000]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::PURCHASE);
+});
+
+it('refuses to approve an order with a line that costs nothing', function () {
+    $user = purchaserWithApprovalOn();
+    $user->forceFill(['resource_permission' => PermissionType::GLOBAL])->saveQuietly();
+
+    $order = draftToConfirm($user, [['Hasil Giling', 0, 0]], ['state' => OrderState::TO_APPROVE]);
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::TO_APPROVE);
+});
+
+it('does not ask a price for sections and down payments', function (array $attributes) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, [['Arang', 10500, 0], ['Catatan', 0, 0]]);
+    $order->lines()->where('price_unit', 0)->sole()->update($attributes);
+
+    expect(PurchaseHelper::confirm($order)->state)->toBe(OrderState::PURCHASE);
+})->with([
+    'section'      => [['display_type' => 'line_section']],
+    'down payment' => [['is_downpayment' => true]],
 ]);

@@ -68,7 +68,7 @@ class PurchaseStatsWidget extends DashboardStatsWidget
             ? $this->sumByState($states, $previousStart, $previousEnd)
             : $this->countByState($states, $previousStart, $previousEnd);
 
-        $value = $money ? compact_money($current, $this->dashboardCurrency()) : number_format($current);
+        $value = $money ? compact_money($current, $this->dashboardCurrency()) : format_number($current);
 
         $series = $this->trendSeries($states, $money ? 'sum' : 'count', $money ? 'total_cc_amount' : null);
 

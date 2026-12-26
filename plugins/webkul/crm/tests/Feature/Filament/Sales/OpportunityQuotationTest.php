@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Forms\Components\Select;
 use Livewire\Livewire;
 use Webkul\Crm\Enums\LeadConversionCustomer;
 use Webkul\Crm\Enums\QuotationPartnerAction;
@@ -175,4 +176,17 @@ it('records the customer choice of each New Quotation and the quotation then sav
     (fn () => $this->afterCreate())->call($page);
 
     expect(QuotationPartner::query()->where('opportunity_id', $withCustomer->id)->value('quotation_id'))->toBe($quotation->id);
+});
+
+it('offers only customers in the quotation form', function () {
+    CRMHelper::actingAs(quotationOpportunityPermissions());
+
+    $contact = Partner::factory()->create(['name' => 'Contact Only', 'customer_rank' => null]);
+    $customer = CRMHelper::lead(['contact_name' => 'Customer From Lead', 'company_name' => null])->createCustomer();
+
+    Livewire::test(CreateQuotation::class)->assertFormFieldExists('partner_id', function (Select $field) use ($contact, $customer): bool {
+        $options = $field->getOptions();
+
+        return array_key_exists($customer->id, $options) && ! array_key_exists($contact->id, $options);
+    });
 });

@@ -8,8 +8,10 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Number;
+use Illuminate\Validation\ValidationException;
 use Webkul\Chatter\Traits\HasChatter;
 use Webkul\Chatter\Traits\HasLogActivity;
 use Webkul\Field\Traits\HasCustomFields;
@@ -24,6 +26,7 @@ use Webkul\Inventory\Models\Location;
 use Webkul\Inventory\Models\Operation;
 use Webkul\Inventory\Models\OperationType;
 use Webkul\Inventory\Models\OrderPoint;
+use Webkul\Inventory\Models\ProductQuantity;
 use Webkul\Manufacturing\Database\Factories\OrderFactory;
 use Webkul\Manufacturing\Enums\BillOfMaterialConsumption;
 use Webkul\Manufacturing\Enums\BillOfMaterialReadyToProduce;
@@ -1067,10 +1070,7 @@ class Order extends Model
                 continue;
             }
 
-            $newQty = float_round(
-                ($this->quantity_producing - $this->quantity_produced) * $move->unit_factor,
-                precisionRounding: $move->uom->rounding
-            );
+            $newQty = $move->quantityForOutput((float) $this->quantity_producing - (float) $this->quantity_produced);
 
             $move->distributeQuantityAcrossLines($newQty);
 
@@ -1501,6 +1501,12 @@ class Order extends Model
             ? $this->rawMaterialMoves
             : $this->getMovesRawValues();
 
+        $ratio = $this->quantity_producing / $this->quantity;
+
+        if ($this->billOfMaterial->uses_actual_quantity) {
+            $ratio = min($ratio, 1);
+        }
+
         $expectedQtyByProduct = [];
 
         foreach ($expectedMoveValues as $moveValues) {
@@ -1513,7 +1519,7 @@ class Order extends Model
             $productId = $moveProduct->id;
 
             $expectedQtyByProduct[$productId] = ($expectedQtyByProduct[$productId] ?? 0.0)
-                + $moveProductQty * $this->quantity_producing / $this->quantity;
+                + $moveProductQty * $ratio;
         }
 
         $doneQtyByProduct = [];
@@ -1550,6 +1556,151 @@ class Order extends Model
         }
 
         return $issues;
+    }
+
+    /**
+     * Components whose picked quantity would push the on hand stock of their source location below zero.
+     * Quantities are in the product UoM.
+     *
+     * @return array<int, array{product: Product, required: float, available: float}>
+     */
+    public function getComponentShortages(): array
+    {
+        $pickedLines = $this->rawMaterialMoves()
+            ->with(['sourceLocation', 'product.uom', 'operationType', 'lines'])
+            ->get()
+            ->filter(fn (Move $move) => $move->is_picked
+                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
+            ->flatMap(fn (Move $move) => $move->lines
+                ->filter(fn (MoveLine $line) => $line->is_picked)
+                ->each(fn (MoveLine $line) => $line->setRelation('move', $move)))
+            ->reject(fn (MoveLine $line) => $line->move->bypassesReservation($line->sourceLocation));
+
+        $shortages = [];
+
+        foreach ($pickedLines->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}") as $lines) {
+            $line = $lines->first();
+
+            $product = $line->move->product;
+
+            $stocks = ProductQuantity::query()
+                ->where('product_id', $product->id)
+                ->where('location_id', $line->source_location_id)
+                ->where('package_id', $line->package_id)
+                ->orderBy('id')
+                ->lockForUpdate()
+                ->get();
+
+            if ($this->isShortOfStock($lines, $stocks, $product->uom->rounding)) {
+                $shortages[] = [
+                    'product'   => $product,
+                    'required'  => (float) $lines->sum('uom_qty'),
+                    'available' => (float) $stocks->sum('quantity'),
+                ];
+            }
+        }
+
+        return $shortages;
+    }
+
+    /**
+     * A lot may only be topped up from stock without a lot that nobody reserved, as MoveLine does when it is consumed.
+     */
+    protected function isShortOfStock(Collection $lines, Collection $stocks, float $rounding): bool
+    {
+        $missing = fn (float $required, float $available): bool => float_compare($required, $available, precisionRounding: $rounding) > 0;
+
+        $untracked = $stocks->whereNull('lot_id');
+
+        $lotShortfall = $lines->whereNotNull('lot_id')
+            ->groupBy('lot_id')
+            ->sum(fn (Collection $lotLines, int $lotId) => max(
+                $lotLines->sum('uom_qty') - $stocks->where('lot_id', $lotId)->sum('quantity'),
+                0
+            ));
+
+        $freeUntracked = max($untracked->sum('quantity') - $untracked->sum('reserved_quantity'), 0);
+
+        if ($missing($lotShortfall, $freeUntracked)) {
+            return true;
+        }
+
+        $withoutLot = $lines->whereNull('lot_id');
+
+        if ($withoutLot->isEmpty() || ! $missing($withoutLot->sum('uom_qty'), $untracked->sum('quantity'))) {
+            return false;
+        }
+
+        $operationType = $withoutLot->first()->move->operationType;
+
+        $lotIsRequired = $withoutLot->first()->move->product->tracking !== ProductTracking::QTY
+            && (! $operationType || $operationType->use_create_lots || $operationType->use_existing_lots);
+
+        return ! $lotIsRequired || $missing($lines->sum('uom_qty'), $stocks->sum('quantity'));
+    }
+
+    /**
+     * Weighed output (main product plus by-products) may not exceed the components consumed.
+     * Components not picked yet count with their weighed quantity. Scaling down to a partial output rounds every line,
+     * so only then a rounding step per line is allowed.
+     *
+     * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs, as the form rule for the planned quantity does.
+     */
+    public function assertOutputWithinInput(): void
+    {
+        if (
+            ! $this->billOfMaterial?->uses_actual_quantity
+            || float_is_zero($this->quantity_producing, precisionRounding: $this->uom->rounding)
+        ) {
+            return;
+        }
+
+        $total = fn (Collection $moves): float => (float) $moves
+            ->reject(fn (Move $move) => $move->state === MoveState::CANCELED)
+            ->sum(fn (Move $move) => (float) ($move->is_picked ? $move->quantity : $move->product_uom_qty));
+
+        $components = $this->rawMaterialMoves()->get();
+
+        $byproducts = $this->finishedMoves()->whereNotNull('byproduct_id')->get();
+
+        $input = $total($components);
+
+        $output = (float) $this->quantity_producing + $total($byproducts);
+
+        $tolerance = $this->quantity_producing < $this->quantity
+            ? $this->uom->rounding * ($components->count() + $byproducts->count())
+            : 0;
+
+        if (round($output - $input - $tolerance, 4) <= 0) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'data.quantity_producing' => __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
+                'output' => Number::format($output, maxPrecision: 4),
+                'input'  => Number::format($input, maxPrecision: 4),
+            ]),
+        ]);
+    }
+
+    public function assertComponentsInStock(): void
+    {
+        $shortages = $this->getComponentShortages();
+
+        if ($shortages === []) {
+            return;
+        }
+
+        throw new \Exception(__('manufacturing::system.order.insufficient-component-stock', [
+            'components' => collect($shortages)
+                ->map(fn (array $shortage) => __('manufacturing::system.order.insufficient-component-stock-item', [
+                    'component' => $shortage['product']->name,
+                    'required'  => Number::format($shortage['required'], maxPrecision: 4),
+                    'available' => Number::format($shortage['available'], maxPrecision: 4),
+                    'uom'       => $shortage['product']->uom->name,
+                ]))
+                ->implode(', '),
+        ]));
     }
 
     public function getQuantityProducedIssues(): array

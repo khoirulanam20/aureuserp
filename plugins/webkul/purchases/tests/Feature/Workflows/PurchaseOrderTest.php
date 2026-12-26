@@ -567,3 +567,12 @@ it('assigns one serial number per unit on a serial-tracked receipt', function ()
         ->and(InventoryHelper::lotsOf($product))->toBe(['SN-1', 'SN-2', 'SN-3'])
         ->and(InventoryHelper::onHand($product, $this->stock))->toBe(3.0);
 });
+
+it('numbers the receipts of orders confirmed one after another without gaps', function () {
+    $numbers = array_map(
+        fn () => (int) substr(confirmedPurchaseOrder($this->warehouse, $this->product, 5)->operations->sole()->name, -5),
+        range(1, 3),
+    );
+
+    expect($numbers)->toBe([$numbers[0], $numbers[0] + 1, $numbers[0] + 2]);
+});

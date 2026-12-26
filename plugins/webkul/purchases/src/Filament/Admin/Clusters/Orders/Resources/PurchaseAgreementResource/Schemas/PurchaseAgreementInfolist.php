@@ -99,8 +99,10 @@ class PurchaseAgreementInfolist
                                     ])
                                     ->schema([
                                         TextEntry::make('product.name'),
-                                        TextEntry::make('qty'),
-                                        TextEntry::make('ordered_qty'),
+                                        TextEntry::make('qty')
+                                            ->numeric(maxDecimalPlaces: 4),
+                                        TextEntry::make('ordered_qty')
+                                            ->numeric(maxDecimalPlaces: 4),
                                         TextEntry::make('uom.name')
                                             ->visible(PurchaseAgreementResource::getProductSettings()->enable_uom),
                                         TextEntry::make('price_unit')
