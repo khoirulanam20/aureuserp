@@ -27,6 +27,24 @@ return [
             ],
         ],
 
+        'reservation-warning' => [
+            'heading'     => 'Avertissement de stock réservé',
+            'description' => 'Cet ordre utilise des composants réservés à d\'autres documents. Si vous continuez, ces documents perdront les quantités ci-dessous.',
+
+            'form' => [
+                'component' => 'Composant',
+                'quantity'  => 'Quantité utilisée',
+                'uom'       => 'Unité de mesure',
+                'document'  => 'Réservé pour',
+            ],
+
+            'actions' => [
+                'continue' => [
+                    'label' => 'Continuer',
+                ],
+            ],
+        ],
+
         'produced-warning' => [
             'heading'     => 'La quantité produite est différente de celle prévue',
             'description' => 'La quantité produite est différente de celle prévue. Voulez-vous confirmer l\'ordre de fabrication avec la quantité actuelle ?',

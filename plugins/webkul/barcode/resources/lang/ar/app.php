@@ -99,6 +99,7 @@ return [
         'component-scanned'         => 'تم مسح المكون. تمت زيادة الكمية المستهلكة.',
         'component-not-on-order'    => 'هذا المنتج ليس مكوناً في أمر التصنيع هذا.',
         'component-counted'         => 'تم حفظ كمية المكون.',
+        'reserved-components'       => 'يستخدم هذا الأمر مخزونًا محجوزًا لمستندات أخرى: :components. اضغط على وضع علامة كمنتهٍ مرة أخرى للمتابعة.',
         'component-editor-title'    => 'تفاصيل المكون',
         'component-editor-subtitle' => 'راجع المكون وحدّث الكمية المستهلكة.',
         'component-edit-tooltip'    => 'تعديل المكون',

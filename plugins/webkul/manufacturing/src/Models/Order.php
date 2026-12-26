@@ -1562,19 +1562,9 @@ class Order extends Model
      */
     public function getComponentShortages(): array
     {
-        $pickedLines = $this->rawMaterialMoves()
-            ->with(['sourceLocation', 'product.uom', 'operationType', 'lines'])
-            ->get()
-            ->filter(fn (Move $move) => $move->is_picked
-                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
-            ->flatMap(fn (Move $move) => $move->lines
-                ->filter(fn (MoveLine $line) => $line->is_picked)
-                ->each(fn (MoveLine $line) => $line->setRelation('move', $move)))
-            ->reject(fn (MoveLine $line) => $line->move->bypassesReservation($line->sourceLocation));
-
         $shortages = [];
 
-        foreach ($pickedLines->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}") as $lines) {
+        foreach ($this->pickedComponentLines()->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}") as $lines) {
             $line = $lines->first();
 
             $product = $line->move->product;
@@ -1597,6 +1587,136 @@ class Order extends Model
         }
 
         return $shortages;
+    }
+
+    protected function pickedComponentLines(): Collection
+    {
+        return $this->rawMaterialMoves()
+            ->with(['sourceLocation', 'product.uom', 'operationType', 'lines'])
+            ->get()
+            ->filter(fn (Move $move) => $move->is_picked
+                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
+            ->flatMap(fn (Move $move) => $move->lines
+                ->filter(fn (MoveLine $line) => $line->is_picked)
+                ->each(fn (MoveLine $line) => $line->setRelation('move', $move)))
+            ->reject(fn (MoveLine $line) => $line->move->bypassesReservation($line->sourceLocation));
+    }
+
+    /**
+     * Picked components that would come out of stock reserved for other documents, one row per document that loses its share.
+     * Quantities are in the product UoM.
+     *
+     * @return array<int, array{key: string, component: string, uom: string, quantity: float, document: string}>
+     */
+    public function getReservationConflicts(): array
+    {
+        $ownLineIds = MoveLine::query()
+            ->whereIn('move_id', $this->rawMaterialMoves()->pluck('id'))
+            ->pluck('id');
+
+        $conflicts = [];
+
+        foreach ($this->pickedComponentLines()->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}-{$line->lot_id}") as $lines) {
+            $line = $lines->first();
+
+            $product = $line->move->product;
+
+            $competing = $line->competingReservations($line->product_id, $line->source_location_id, $line->lot_id, $line->package_id, $ownLineIds);
+
+            if ($competing->isEmpty()) {
+                continue;
+            }
+
+            $onHand = (float) ProductQuantity::query()
+                ->where('product_id', $line->product_id)
+                ->where('location_id', $line->source_location_id)
+                ->where('package_id', $line->package_id)
+                ->where('lot_id', $line->lot_id)
+                ->sum('quantity');
+
+            $taken = min((float) $lines->sum('uom_qty'), $onHand) - max($onHand - (float) $competing->sum('uom_qty'), 0);
+
+            $documents = $this->reservationOwnerNames($competing);
+
+            foreach ($competing->sortBy('is_picked') as $reservation) {
+                if (float_compare($taken, 0, precisionRounding: $product->uom->rounding) <= 0) {
+                    break;
+                }
+
+                $quantity = min($taken, (float) $reservation->uom_qty);
+
+                $taken -= $quantity;
+
+                $document = $documents[$reservation->id];
+
+                $key = "{$line->product_id}-{$line->lot_id}-{$document}";
+
+                $conflicts[$key] = [
+                    'key'       => $key,
+                    'component' => $line->lot ? "{$product->name} ({$line->lot->name})" : $product->name,
+                    'uom'       => $product->uom->name,
+                    'quantity'  => ($conflicts[$key]['quantity'] ?? 0) + $quantity,
+                    'document'  => $document,
+                ];
+            }
+        }
+
+        return array_values($conflicts);
+    }
+
+    /**
+     * The names are read without ownership scopes, so the warning also names orders the user cannot open.
+     *
+     * @return array<int, string>
+     */
+    protected function reservationOwnerNames(Collection $reservations): array
+    {
+        $orderIds = Move::query()
+            ->withoutGlobalScopes()
+            ->whereKey($reservations->pluck('move_id')->unique()->all())
+            ->pluck('raw_material_order_id', 'id');
+
+        $orderNames = static::query()->withoutGlobalScopes()->whereKey($orderIds->filter()->unique()->all())->pluck('name', 'id');
+
+        $operationNames = Operation::query()
+            ->withoutGlobalScopes()
+            ->whereKey($reservations->pluck('operation_id')->filter()->unique()->all())
+            ->pluck('name', 'id');
+
+        return $reservations
+            ->mapWithKeys(fn ($reservation) => [
+                $reservation->id => $orderNames[$orderIds[$reservation->move_id] ?? null]
+                    ?? $operationNames[$reservation->operation_id]
+                    ?? $reservation->reference
+                    ?? "#{$reservation->move_id}",
+            ])
+            ->all();
+    }
+
+    /**
+     * Conflicts that take more than the user was shown.
+     *
+     * @param  array<string, float>  $acknowledged  Quantity shown per conflict key.
+     * @return array<int, array{key: string, component: string, uom: string, quantity: float, document: string}>
+     */
+    public function getUnacknowledgedReservationConflicts(array $acknowledged): array
+    {
+        return array_values(array_filter(
+            $this->getReservationConflicts(),
+            fn (array $conflict): bool => float_compare($conflict['quantity'], (float) ($acknowledged[$conflict['key']] ?? 0), precisionDigits: 4) > 0
+        ));
+    }
+
+    public function describeReservationConflicts(array $conflicts): string
+    {
+        return collect($conflicts)
+            ->map(fn (array $conflict) => __('manufacturing::system.order.reserved-component-item', [
+                'component' => $conflict['component'],
+                'quantity'  => Number::format($conflict['quantity'], maxPrecision: 4),
+                'uom'       => $conflict['uom'],
+                'document'  => $conflict['document'],
+            ]))
+            ->implode(', ');
     }
 
     /**

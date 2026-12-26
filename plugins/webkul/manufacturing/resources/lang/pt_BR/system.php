@@ -38,6 +38,8 @@ return [
         'component-serial-number-consumed'         => 'O número de série :number usado no componente :component já foi consumido',
         'insufficient-component-stock'             => 'Estoque insuficiente para produzir esta ordem: :components. Receba o estoque ou reduza a quantidade primeiro.',
         'insufficient-component-stock-item'        => ':component (necessário :required :uom, em estoque :available :uom)',
+        'reserved-component-item'                  => ':component (:quantity :uom de :document)',
+        'reserved-components-changed'              => 'Não produzido, porque também usaria estoque reservado para outros documentos: :components. Pressione Produzir novamente para revisar.',
         'multiple-component-lots'                  => 'Esta ordem de produção usa quantidades reais e deve consumir um único lote, mas seus componentes usam vários: :lots',
         'total-loss-warning'                       => 'Lote :lot: a perda total :total_loss está acima do limite de :limit%. Perda do processo: :process_loss.',
         'weighing-approved'                        => ':role aprovou a pesagem.',

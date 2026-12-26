@@ -3,12 +3,15 @@
 namespace Webkul\Manufacturing\Filament\Clusters\Operations\Actions;
 
 use Closure;
+use Exception;
 use Filament\Actions\Action;
+use Filament\Forms\Components\Hidden;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\Support\Htmlable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Number;
 use Livewire\Component;
 use Throwable;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
@@ -24,7 +27,7 @@ class DoneAction extends Action
     /**
      * Issues the order would have once prepared, computed without saving anything.
      *
-     * @var array{consumption: array, quantity: array}|null
+     * @var array{consumption: array, quantity: array, reservations: array}|null
      */
     protected ?array $preview = null;
 
@@ -68,8 +71,8 @@ class DoneAction extends Action
             })
             ->form($this->buildForm())
             ->extraModalFooterActions(fn (Order $record) => $this->getExtraFooterActions($record))
-            ->action(function (Order $record, Component $livewire): void {
-                $this->executeDone($record, $livewire);
+            ->action(function (Order $record, Component $livewire, array $data): void {
+                $this->executeDone($record, $livewire, $this->acknowledgedReservations($data));
             })
             ->hidden(fn () => ! in_array($this->getRecord()->state, [
                 ManufacturingOrderState::CONFIRMED,
@@ -103,7 +106,7 @@ class DoneAction extends Action
     /**
      * Prepare a copy of the order and roll it back, so opening or cancelling the dialog never changes the order.
      *
-     * @return array{consumption: array, quantity: array}
+     * @return array{consumption: array, quantity: array, reservations: array}
      */
     private function computePreview(Order $record): array
     {
@@ -121,7 +124,7 @@ class DoneAction extends Action
     }
 
     /**
-     * @return array{consumption: array, quantity: array}
+     * @return array{consumption: array, quantity: array, reservations: array}
      */
     private function getIssues(Order $record): array
     {
@@ -141,13 +144,14 @@ class DoneAction extends Action
     }
 
     /**
-     * @return array{consumption: array, quantity: array}
+     * @return array{consumption: array, quantity: array, reservations: array}
      */
     private function collectIssues(Order $record): array
     {
         return [
-            'consumption' => $record->getConsumptionIssues(),
-            'quantity'    => $record->getQuantityProducedIssues(),
+            'consumption'  => $record->getConsumptionIssues(),
+            'quantity'     => $record->getQuantityProducedIssues(),
+            'reservations' => $record->getReservationConflicts(),
         ];
     }
 
@@ -163,12 +167,17 @@ class DoneAction extends Action
     private function hasAnyCondition(Order $record): bool
     {
         return $this->hasConsumptionIssues($record)
-            || $this->hasQuantityIssues($record);
+            || $this->hasQuantityIssues($record)
+            || $this->hasReservationConflicts($record);
     }
 
     public function getModalHeading(): string|Htmlable
     {
         $record = $this->getRecord();
+
+        if ($record instanceof Order && $this->hasReservationConflicts($record)) {
+            return __('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.heading');
+        }
 
         if ($record instanceof Order && $this->hasConsumptionIssues($record)) {
             return __('manufacturing::filament/clusters/operations/actions/done.modal.consumption-warning.heading');
@@ -185,20 +194,25 @@ class DoneAction extends Action
     {
         $record = $this->getRecord();
 
-        if ($record instanceof Order && $this->hasConsumptionIssues($record)) {
-            return __('manufacturing::filament/clusters/operations/actions/done.modal.consumption-warning.description');
-        }
+        $descriptions = $record instanceof Order ? array_filter([
+            $this->hasReservationConflicts($record) ? __('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.description') : null,
+            match (true) {
+                $this->hasConsumptionIssues($record) => __('manufacturing::filament/clusters/operations/actions/done.modal.consumption-warning.description'),
+                $this->hasQuantityIssues($record)    => __('manufacturing::filament/clusters/operations/actions/done.modal.produced-warning.description'),
+                default                              => null,
+            },
+        ]) : [];
 
-        if ($record instanceof Order && $this->hasQuantityIssues($record)) {
-            return __('manufacturing::filament/clusters/operations/actions/done.modal.produced-warning.description');
-        }
-
-        return parent::getModalDescription();
+        return $descriptions === [] ? parent::getModalDescription() : implode(' ', $descriptions);
     }
 
     public function getModalSubmitActionLabel(): string
     {
         $record = $this->getRecord();
+
+        if ($record instanceof Order && $this->hasReservationConflicts($record)) {
+            return __('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.actions.continue.label');
+        }
 
         if ($record instanceof Order && $this->hasConsumptionIssues($record)) {
             return __('manufacturing::filament/clusters/operations/actions/done.modal.consumption-warning.actions.confirm.label');
@@ -236,12 +250,35 @@ class DoneAction extends Action
             $data['consumed_moves_issues'] = $this->getConsumedMovesData($record);
         }
 
+        if ($this->hasReservationConflicts($record)) {
+            $data['reservation_conflicts'] = collect($this->getIssues($record)['reservations'])
+                ->map(fn (array $conflict) => [
+                    ...$conflict,
+                    'quantity' => Number::format($conflict['quantity'], maxPrecision: 4),
+                ])
+                ->all();
+
+            $data['acknowledged_reservations'] = json_encode(array_column($this->getIssues($record)['reservations'], 'quantity', 'key'));
+        }
+
         return $data;
+    }
+
+    /**
+     * What the dialog showed when it was opened, so reservations made since then are not used without a warning.
+     *
+     * @return array<string, float>
+     */
+    private function acknowledgedReservations(array $data): array
+    {
+        return json_decode($data['acknowledged_reservations'] ?? '', true) ?: [];
     }
 
     private function buildForm(): array
     {
         return [
+            Hidden::make('acknowledged_reservations'),
+            $this->makeReservationConflictsRepeater(),
             $this->makeConsumedIssuesRepeater(),
         ];
     }
@@ -254,6 +291,37 @@ class DoneAction extends Action
     private function hasQuantityIssues(Order $record): bool
     {
         return ! empty($this->getIssues($record)['quantity']);
+    }
+
+    private function hasReservationConflicts(Order $record): bool
+    {
+        return ! empty($this->getIssues($record)['reservations']);
+    }
+
+    private function makeReservationConflictsRepeater(): Repeater
+    {
+        return Repeater::make('reservation_conflicts')
+            ->hiddenLabel()
+            ->deletable(false)
+            ->addable(false)
+            ->reorderable(false)
+            ->visible(fn (Order $record) => $this->hasReservationConflicts($record))
+            ->table([
+                RepeaterTableColumn::make('component')
+                    ->label(__('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.form.component')),
+                RepeaterTableColumn::make('quantity')
+                    ->label(__('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.form.quantity')),
+                RepeaterTableColumn::make('uom')
+                    ->label(__('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.form.uom')),
+                RepeaterTableColumn::make('document')
+                    ->label(__('manufacturing::filament/clusters/operations/actions/done.modal.reservation-warning.form.document')),
+            ])
+            ->schema([
+                TextEntry::make('component')->hiddenLabel(),
+                TextEntry::make('quantity')->hiddenLabel(),
+                TextEntry::make('uom')->hiddenLabel(),
+                TextEntry::make('document')->hiddenLabel(),
+            ]);
     }
 
     private function makeConsumedIssuesRepeater(): Repeater
@@ -295,15 +363,20 @@ class DoneAction extends Action
             ->all();
     }
 
-    private function executeDone(Order $record, Component $livewire, bool $useExpectedQuantities = false): void
+    /**
+     * @param  array<string, float>  $acknowledgedReservations
+     */
+    private function executeDone(Order $record, Component $livewire, array $acknowledgedReservations, bool $useExpectedQuantities = false): void
     {
         try {
-            DB::transaction(function () use ($record, $useExpectedQuantities): void {
+            DB::transaction(function () use ($record, $acknowledgedReservations, $useExpectedQuantities): void {
                 $this->prepare($record);
 
                 if ($useExpectedQuantities) {
                     $this->consumeExpectedQuantities($record);
                 }
+
+                $this->assertReservationsAcknowledged($record, $acknowledgedReservations);
 
                 ManufacturingFacade::doneManufacturingOrder($record);
             });
@@ -331,7 +404,23 @@ class DoneAction extends Action
 
     public function setQuantities(Order $record, Component $livewire)
     {
-        $this->executeDone($record, $livewire, useExpectedQuantities: true);
+        $dialog = collect($livewire->mountedActions ?? [])->firstWhere('name', $this->getName());
+
+        $this->executeDone($record, $livewire, $this->acknowledgedReservations($dialog['data'] ?? []), useExpectedQuantities: true);
+    }
+
+    /**
+     * @param  array<string, float>  $acknowledged
+     */
+    private function assertReservationsAcknowledged(Order $record, array $acknowledged): void
+    {
+        $conflicts = $record->getUnacknowledgedReservationConflicts($acknowledged);
+
+        if ($conflicts !== []) {
+            throw new Exception(__('manufacturing::system.order.reserved-components-changed', [
+                'components' => $record->describeReservationConflicts($conflicts),
+            ]));
+        }
     }
 
     private function consumeExpectedQuantities(Order $record): void

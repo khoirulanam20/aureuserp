@@ -444,17 +444,8 @@ class MoveLine extends Model
             return;
         }
 
-        $candidates = MoveLine::query()
-            ->whereNotIn('state', [MoveState::DONE, MoveState::CANCELED])
-            ->where('product_id', $product->id)
-            ->where('lot_id', $lot?->id)
-            ->where('source_location_id', $location->id)
-            ->where('package_id', $package?->id)
-            ->where('uom_qty', '>', 0.0)
-            ->where('is_picked', false)
-            ->whereNotIn('id', $excludedLineIds->all())
-            ->get()
-            ->sortBy(fn (MoveLine $candidate) => $this->releasePriority($candidate));
+        $candidates = $this->competingReservations($product->id, $location->id, $lot?->id, $package?->id, $excludedLineIds)
+            ->where('is_picked', false);
 
         $movesToReserve = collect();
 
@@ -496,6 +487,28 @@ class MoveLine extends Model
         $exhausted->each(fn (MoveLine $line) => $line->delete());
 
         InventoryFacade::reserveMoves($movesToReserve->unique('id'));
+    }
+
+    /**
+     * Open lines of other documents that hold stock of the same product, lot, location and package, in the order they lose it.
+     */
+    public function competingReservations(
+        int $productId,
+        int $locationId,
+        ?int $lotId,
+        ?int $packageId,
+        Collection $excludedLineIds
+    ): Collection {
+        return MoveLine::query()
+            ->whereNotIn('state', [MoveState::DONE, MoveState::CANCELED])
+            ->where('product_id', $productId)
+            ->where('lot_id', $lotId)
+            ->where('source_location_id', $locationId)
+            ->where('package_id', $packageId)
+            ->where('uom_qty', '>', 0.0)
+            ->whereNotIn('id', $excludedLineIds->all())
+            ->get()
+            ->sortBy(fn (MoveLine $candidate) => $this->releasePriority($candidate));
     }
 
     protected function releasePriority(MoveLine $candidate): array

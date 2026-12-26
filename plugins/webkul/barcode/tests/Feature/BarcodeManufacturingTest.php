@@ -92,3 +92,25 @@ it('refuses more output than the components of an actual-quantity order', functi
         ->and($this->order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
         ->and((float) $this->order->quantity_producing)->toBe(0.0);
 });
+
+it('asks to press Done again before using stock reserved for another order', function () {
+    InventoryHelper::stockUp($this->component, $this->stock, 50);
+
+    $owner = ManufacturingHelper::confirm(ManufacturingHelper::order($this->warehouse, $this->order->product, $this->order->billOfMaterial, 10));
+
+    ManufacturingHelper::confirm($this->order);
+
+    $page = Livewire::test(ManufacturingOrder::class, ['order' => $this->order->refresh()])
+        ->call('executeAction', 'done')
+        ->assertSet('noticeColor', 'warning');
+
+    expect($page->get('notice'))->toContain('Tapioka (50 ')->toContain($owner->refresh()->name)
+        ->and($this->order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
+        ->and((float) $owner->rawMaterialMoves->first()->quantity)->toBe(50.0);
+
+    $page->call('executeAction', 'done');
+
+    expect($this->order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and((float) $owner->refresh()->rawMaterialMoves->first()->quantity)->toBe(0.0)
+        ->and(InventoryHelper::onHand($this->component, $this->stock))->toBe(0.0);
+});

@@ -9,6 +9,7 @@ use InvalidArgumentException;
 use Livewire\Component;
 use Throwable;
 use Webkul\Barcode\Support\Barcode;
+use Webkul\Barcode\Support\ReservationConflict;
 use Webkul\Inventory\Enums\MoveState;
 use Webkul\Inventory\Models\Lot;
 use Webkul\Inventory\Models\Packaging;
@@ -39,6 +40,13 @@ class ManufacturingOrder extends Component
     public ?int $editingComponentId = null;
 
     public float|string|null $editingComponentQuantity = null;
+
+    /**
+     * Quantity shown per reservation conflict; Done has to be pressed again to go through with them.
+     *
+     * @var array<string, float>
+     */
+    public array $acknowledgedReservations = [];
 
     public function mount(Order $order): void
     {
@@ -172,6 +180,11 @@ class ManufacturingOrder extends Component
             if (in_array($action, ['done', 'cancel'], true)) {
                 $this->redirectRoute('barcode.manufacturing-orders', navigate: true);
             }
+        } catch (ReservationConflict $e) {
+            $this->acknowledgedReservations = array_column($e->conflicts, 'quantity', 'key');
+            $this->notice = $e->getMessage();
+            $this->noticeColor = 'warning';
+            $this->dispatchNativeFeedback($this->notice, false, 'long');
         } catch (Throwable $e) {
             $this->notice = $e->getMessage();
             $this->noticeColor = 'danger';
@@ -235,7 +248,17 @@ class ManufacturingOrder extends Component
 
         $this->persistComponentQuantities($order);
 
-        Manufacturing::doneManufacturingOrder($order->refresh());
+        $order->refresh()->assertComponentsInStock();
+
+        if ($order->getUnacknowledgedReservationConflicts($this->acknowledgedReservations) !== []) {
+            $conflicts = $order->getReservationConflicts();
+
+            throw new ReservationConflict(__('barcode::app.manufacturing.reserved-components', [
+                'components' => $order->describeReservationConflicts($conflicts),
+            ]), $conflicts);
+        }
+
+        Manufacturing::doneManufacturingOrder($order);
     }
 
     private function persistComponentQuantities(Order $order): void
