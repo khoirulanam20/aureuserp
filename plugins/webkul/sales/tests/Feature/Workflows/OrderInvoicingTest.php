@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Webkul\Account\Enums\DisplayType;
 use Webkul\Account\Enums\InvoicePolicy;
 use Webkul\Account\Enums\MoveState;
@@ -9,6 +10,8 @@ use Webkul\Account\Enums\MoveType;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 use Webkul\Sale\Enums\InvoiceStatus;
+use Webkul\Sale\Enums\OrderState;
+use Webkul\Sale\Facades\SaleOrder;
 use Webkul\Sale\Models\Order;
 use Webkul\Sale\Models\OrderLine;
 use Webkul\Support\Models\UOM;
@@ -250,4 +253,53 @@ it('invoices an order in tonnes for a product kept in kilograms', function () {
     expect(invoicedQuantities($order))->toBe([[2.0]])
         ->and((float) $invoice->amount_untaxed)->toBe(10000.0)
         ->and($order->refresh()->invoice_status)->toBe(InvoiceStatus::INVOICED);
+});
+
+it('refuses to cancel an order whose posted invoice is not fully credited', function () {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 5, priceUnit: 100);
+    SaleHelper::confirm($order);
+
+    $invoice = SaleHelper::postInvoice(SaleHelper::createInvoice($order));
+    $cancel = fn () => SaleOrder::cancelSaleOrder($order->refresh());
+
+    expect($cancel)->toThrow(ValidationException::class, $invoice->name);
+
+    $creditNote = SaleHelper::reverseInvoice($invoice);
+
+    expect($cancel)->toThrow(ValidationException::class, $invoice->name);
+
+    $creditNote->lines()->where('display_type', DisplayType::PRODUCT)->first()->update(['quantity' => 2]);
+    SaleHelper::postInvoice($creditNote);
+
+    expect((float) $creditNote->refresh()->amount_total)->toBeLessThan((float) $invoice->refresh()->amount_total)
+        ->and($cancel)->toThrow(ValidationException::class, $invoice->name)
+        ->and($order->refresh()->state)->toBe(OrderState::SALE)
+        ->and($invoice->refresh()->state)->toBe(MoveState::POSTED);
+});
+
+it('cancels an order whose invoice was fully credited', function () {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 5, priceUnit: 100);
+    SaleHelper::confirm($order);
+
+    SaleHelper::postInvoice(SaleHelper::reverseInvoice(SaleHelper::postInvoice(SaleHelper::createInvoice($order))));
+
+    SaleOrder::cancelSaleOrder($order->refresh());
+
+    expect($order->refresh()->state)->toBe(OrderState::CANCEL);
+});
+
+it('cancels the draft invoice together with the order', function () {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 5, priceUnit: 100);
+    SaleHelper::confirm($order);
+
+    $invoice = SaleHelper::createInvoice($order);
+
+    SaleOrder::cancelSaleOrder($order->refresh());
+
+    expect($invoice->refresh()->state)->toBe(MoveState::CANCEL)
+        ->and($order->refresh()->state)->toBe(OrderState::CANCEL)
+        ->and($order->invoice_status)->toBe(InvoiceStatus::NO);
 });

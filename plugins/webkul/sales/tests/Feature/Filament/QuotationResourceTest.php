@@ -1,7 +1,9 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Account\Models\PaymentTerm;
@@ -19,6 +21,7 @@ use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\Creat
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ListQuotations;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ViewQuotation;
+use Webkul\Sale\Mail\SaleOrderCancelQuotation;
 use Webkul\Sale\Models\Order;
 use Webkul\Support\Models\Currency;
 use Webkul\Support\Models\UOM;
@@ -172,6 +175,27 @@ it('offers the cancel action on a draft quotation', function () {
         ->assertActionVisible(CancelQuotationAction::class)
         ->assertActionHidden(BackToQuotationAction::class);
 });
+
+it('shows why an invoiced order cannot be cancelled from either button', function (array $arguments) {
+    $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);
+
+    $order = SaleHelper::order(['user_id' => $user->id]);
+    SaleHelper::line($order, SaleHelper::product(['invoice_policy' => 'order']), qty: 2, priceUnit: 100);
+    SaleHelper::confirm($order);
+
+    $invoice = SaleHelper::postInvoice(SaleHelper::createInvoice($order));
+
+    Mail::fake();
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->callAction(TestAction::make(CancelQuotationAction::class)->arguments($arguments))
+        ->assertNotified(Notification::make()->danger()->body(__('sales::system.order.cancel-invoiced', ['documents' => $invoice->name])));
+
+    Mail::assertNotOutgoing(SaleOrderCancelQuotation::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::SALE)
+        ->and($invoice->refresh()->state->value)->toBe('posted');
+})->with(['cancel' => [['cancel' => true]], 'send and cancel' => [[]]]);
 
 it('offers the back to quotation action only on a cancelled quotation', function () {
     $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);

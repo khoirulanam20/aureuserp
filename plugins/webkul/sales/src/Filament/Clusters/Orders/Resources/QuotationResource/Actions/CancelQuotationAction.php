@@ -36,35 +36,28 @@ class CancelQuotationAction extends Action
             ->modalHeading(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.modal.heading'))
             ->modalDescription(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.modal.description'))
             ->action(function (Order $record, array $data, array $arguments, Component $livewire) {
-                if ($arguments['cancel'] ?? false) {
-                    SaleManagerFacade::cancelSaleOrder($record);
+                $withoutEmail = $arguments['cancel'] ?? false;
 
+                try {
+                    SaleManagerFacade::cancelSaleOrder($record, $withoutEmail ? [] : $data);
+                } catch (Exception $e) {
                     Notification::make()
-                        ->success()
-                        ->title(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.cancel.notification.cancelled.title'))
-                        ->body(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.cancel.notification.cancelled.body'))
+                        ->danger()
+                        ->body($e->getMessage())
                         ->send();
-                } else {
 
-                    try {
-                        SaleManagerFacade::cancelSaleOrder($record, $data ?? []);
-                    } catch (Exception $e) {
-                        Notification::make()
-                            ->danger()
-                            ->body($e->getMessage())
-                            ->send();
+                    $this->halt(shouldRollBackDatabaseTransaction: true);
 
-                        $this->halt(shouldRollBackDatabaseTransaction: true);
-
-                        return;
-                    }
-
-                    Notification::make()
-                        ->success()
-                        ->title(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.send-and-cancel.notification.cancelled.title'))
-                        ->body(__('sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.send-and-cancel.notification.cancelled.body'))
-                        ->send();
+                    return;
                 }
+
+                $button = $withoutEmail ? 'cancel' : 'send-and-cancel';
+
+                Notification::make()
+                    ->success()
+                    ->title(__("sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.{$button}.notification.cancelled.title"))
+                    ->body(__("sales::filament/clusters/orders/resources/quotation/actions/cancel-quotation.footer-actions.{$button}.notification.cancelled.body"))
+                    ->send();
 
                 $livewire->refreshFormData(['state']);
             })

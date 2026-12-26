@@ -340,3 +340,17 @@ it('rejects confirming an order without products', function () {
 
     expect($order->refresh()->state)->toBe(OrderState::DRAFT);
 });
+
+it('rejects cancelling an order whose goods were delivered', function () {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::SALE]);
+
+    OrderLine::factory()->make(['order_id' => $order->id, 'state' => OrderState::SALE, 'qty_delivered' => 3])->saveQuietly();
+
+    $this->postJson(salesOrderRoute('cancel', $order->id))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['order']);
+
+    expect($order->refresh()->state)->toBe(OrderState::SALE);
+});
