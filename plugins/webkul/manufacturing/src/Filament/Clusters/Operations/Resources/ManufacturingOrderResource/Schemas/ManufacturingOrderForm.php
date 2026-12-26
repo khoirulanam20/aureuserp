@@ -37,6 +37,7 @@ use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Enums\WorkCenterWorkingState;
 use Webkul\Manufacturing\Enums\WorkOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
+use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\WorkOrderResource;
 use Webkul\Manufacturing\Models\BillOfMaterial;
 use Webkul\Manufacturing\Models\BillOfMaterialLine;
@@ -559,8 +560,7 @@ class ManufacturingOrderForm
                 })
                 ->required(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
                 ->hidden(fn (?Order $record) => ! $record || $record->state === ManufacturingOrderState::DRAFT)
-                ->dehydrated(fn (?Order $record) => $record && $record->state !== ManufacturingOrderState::DRAFT)
-                ->disabled(fn (?Order $record) => $record && in_array($record->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]))
+                ->disabled(fn (?Order $record) => ($record && in_array($record->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])) || static::isWeighingLocked($record))
                 ->columnSpan(1),
             TextInput::make('quantity')
                 ->numeric()
@@ -684,9 +684,10 @@ class ManufacturingOrderForm
         return Repeater::make('rawMaterialMoves')
             ->relationship('rawMaterialMoves')
             ->hiddenLabel()
+            ->disabled(fn (?Order $record): bool => static::isClosed($record))
             ->defaultItems(0)
             ->addActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.add-action'))
-            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]) && ! static::isWeighingLocked($record))
+            ->addable(fn (?Order $record): bool => ! static::isWeighingLocked($record))
             ->deletable(fn (?Order $record): bool => ! static::isWeighingLocked($record))
             ->reorderable(false)
             ->compact()
@@ -829,8 +830,13 @@ class ManufacturingOrderForm
                     ->maxValue(99999999999)
                     ->default(0)
                     ->required()
+                    ->afterStateUpdated(function ($record, $livewire): void {
+                        if ($record instanceof Move && $livewire instanceof EditManufacturingOrder) {
+                            $livewire->typedComponentIds[] = $record->id;
+                        }
+                    })
                     ->visible(fn (Get $get): bool => $get('../../state') !== ManufacturingOrderState::DRAFT->value)
-                    ->disabled(fn ($record): bool => ! ($record instanceof Move && $record->id) || in_array($record->state, [MoveState::DONE, MoveState::CANCELED])),
+                    ->disabled(fn ($record): bool => ! ($record instanceof Move && $record->id) || in_array($record->state, [MoveState::DONE, MoveState::CANCELED]) || static::isWeighingLocked($record->rawMaterialOrder)),
                 // ->suffixAction(fn (Move $record) => static::getMoveLinesAction($record)),
                 Select::make('uom_id')
                     ->hiddenLabel()
@@ -864,10 +870,9 @@ class ManufacturingOrderForm
         return Repeater::make('workOrders')
             ->relationship('workOrders')
             ->hiddenLabel()
+            ->disabled(fn (?Order $record): bool => static::isClosed($record))
             ->defaultItems(0)
             ->addActionLabel(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.work-orders.add-action'))
-            ->addable(fn (?Order $record): bool => ! in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL]))
-            ->deletable(true)
             ->reorderable(false)
             ->compact()
             ->extraItemActions([
@@ -1348,13 +1353,21 @@ class ManufacturingOrderForm
     }
 
     /**
-     * Weighed numbers of a draft milling order are read-only without the fill permission or once both supervisors approved.
+     * Components and work orders of a done or canceled order are read-only.
+     */
+    private static function isClosed(?Order $record): bool
+    {
+        return in_array($record?->state, [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL], true);
+    }
+
+    /**
+     * Weighed numbers of a milling order are read-only once both supervisors approved, and while draft also without the fill permission.
      */
     public static function isWeighingLocked(?Order $record): bool
     {
-        return $record?->state === ManufacturingOrderState::DRAFT
-            && $record->needsWeighingApproval()
-            && ($record->isWeighingApproved() || ! Auth::user()?->can('fillWeighing', Order::class));
+        return (bool) $record?->needsWeighingApproval()
+            && ($record->isWeighingApproved()
+                || ($record->state === ManufacturingOrderState::DRAFT && ! Auth::user()?->can('fillWeighing', Order::class)));
     }
 
     private static function isEditingActualQuantities(Get $get, ?Order $record): bool

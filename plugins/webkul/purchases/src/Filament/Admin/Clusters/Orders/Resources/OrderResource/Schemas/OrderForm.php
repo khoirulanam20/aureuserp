@@ -88,6 +88,7 @@ class OrderForm
                                         'name',
                                         modifyQueryUsing: fn (Builder $query, $state) => $query->orderBy('id')->withTrashed()
                                             ->where(hide_deleted_unless_selected($state))
+                                            ->where(VendorResource::onlyVendors($state))
                                     )
                                     ->getOptionLabelFromRecordUsing(function ($record): string {
                                         return $record->name.($record->trashed() ? ' (Deleted)' : '');
@@ -99,6 +100,8 @@ class OrderForm
                                     ->required()
                                     ->preload()
                                     ->createOptionForm(fn (Schema $schema) => VendorResource::form($schema))
+                                    ->createOptionAction(fn (Action $action): Action => $action
+                                        ->mutateDataUsing(fn (array $data): array => [...$data, 'supplier_rank' => 1]))
                                     ->afterStateUpdated(fn ($state, Set $set, Get $get) => static::handleVendorChange($state, $set, $get))
                                     ->live()
                                     ->reactive()

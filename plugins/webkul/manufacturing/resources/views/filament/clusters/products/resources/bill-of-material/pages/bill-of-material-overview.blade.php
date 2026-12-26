@@ -1,6 +1,7 @@
 <x-filament-panels::page>
     @php
         $record = $this->getRecord();
+        $currency = $record->company?->currency?->code;
         $product = $record->product;
         $productRows = $this->getProductRows();
         $operationRows = $this->getOperationRows();
@@ -118,11 +119,11 @@
                                 </td>
 
                                 <td class="px-3 py-2 whitespace-nowrap text-right text-sm font-medium text-gray-950 dark:text-white">
-                                    ${{ number_format($row['bom_cost'], 2) }}
+                                    {{ money($row['bom_cost'], $currency) }}
                                 </td>
 
                                 <td class="px-3 py-2 whitespace-nowrap text-right text-sm font-medium text-gray-950 dark:text-white">
-                                    ${{ number_format($row['product_cost'], 2) }}
+                                    {{ money($row['product_cost'], $currency) }}
                                 </td>
                             </tr>
                         @endforeach
@@ -143,7 +144,7 @@
                             <td class="px-3 py-2 text-sm text-gray-900 dark:text-gray-100">—</td>
 
                             <td class="px-3 py-2 whitespace-nowrap text-right text-sm font-medium text-gray-950 dark:text-white">
-                                ${{ number_format($this->getTotalOperationCost(), 2) }}
+                                {{ money($this->getTotalOperationCost(), $currency) }}
                             </td>
 
                             <td class="px-3 py-2 whitespace-nowrap text-right text-sm text-gray-900 dark:text-gray-100">—</td>
@@ -164,7 +165,7 @@
                                 <td class="px-3 py-2 text-sm text-gray-900 dark:text-gray-100">—</td>
 
                                 <td class="px-3 py-2 whitespace-nowrap text-right text-sm font-medium text-gray-950 dark:text-white">
-                                    ${{ number_format($row['cost'], 2) }}
+                                    {{ money($row['cost'], $currency) }}
                                 </td>
 
                                 <td class="px-3 py-2 whitespace-nowrap text-right text-sm text-gray-900 dark:text-gray-100">—</td>
@@ -179,11 +180,11 @@
                             </td>
 
                             <td class="px-3 py-2 whitespace-nowrap text-right text-sm text-gray-950 dark:text-white">
-                                ${{ number_format($this->getDisplayedUnitBomCost(), 2) }}
+                                {{ money($this->getDisplayedUnitBomCost(), $currency) }}
                             </td>
 
                             <td class="px-3 py-2 whitespace-nowrap text-right text-sm text-gray-950 dark:text-white">
-                                ${{ number_format((float) ($product?->cost ?? 0), 2) }}
+                                {{ money((float) ($product?->cost ?? 0), $currency) }}
                             </td>
                         </tr>
                     </tfoot>

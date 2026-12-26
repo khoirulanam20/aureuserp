@@ -10,11 +10,16 @@ use Webkul\Purchase\Enums\OrderState;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Actions\ConfirmAction;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Actions\CreateBillAction;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource\Pages\CreatePurchaseOrder;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource\Pages\EditPurchaseOrder;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource\Pages\ListPurchaseOrders;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource\Pages\ViewPurchaseOrder;
+use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Purchase\Models\Order;
 use Webkul\Purchase\Models\ProductSupplier;
+use Webkul\Purchase\Settings\OrderSettings;
+use Webkul\Security\Enums\PermissionType;
+use Webkul\Security\Models\User;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -262,3 +267,99 @@ it('shows the freight on the purchase order view page', function () {
         ->assertOk()
         ->assertSee('1,500.00');
 });
+
+function purchaserWithApprovalOn(bool $approvalEnabled = true): User
+{
+    $settings = settings(OrderSettings::class);
+    $settings->enable_order_approval = $approvalEnabled;
+    $settings->order_validation_amount = 40000000;
+    $settings->save();
+
+    $user = FilamentHelper::actingAs([
+        'view_any_purchase_purchase::order', 'view_purchase_purchase::order', 'update_purchase_purchase::order',
+        'view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation',
+    ], global: false);
+
+    $user->forceFill(['resource_permission' => PermissionType::INDIVIDUAL])->saveQuietly();
+
+    return $user;
+}
+
+it('blocks a non-approver from editing an order that is waiting for approval or confirmed', function (OrderState $state) {
+    $user = purchaserWithApprovalOn();
+
+    $order = PurchaseHelper::order(['state' => $state, 'user_id' => $user->id]);
+
+    foreach ([EditPurchaseOrder::class, EditQuotation::class] as $page) {
+        Livewire::test($page, ['record' => $order->id])->assertForbidden();
+    }
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])->assertOk();
+
+    $user->forceFill(['resource_permission' => PermissionType::GLOBAL])->saveQuietly();
+
+    Livewire::test(EditPurchaseOrder::class, ['record' => $order->id])->assertOk();
+})->with([OrderState::TO_APPROVE, OrderState::PURCHASE, OrderState::DONE]);
+
+it('keeps drafts, and confirmed orders without order approval, editable for a purchaser', function (OrderState $state, bool $approvalEnabled) {
+    $user = purchaserWithApprovalOn($approvalEnabled);
+
+    $order = PurchaseHelper::order(['state' => $state, 'user_id' => $user->id]);
+
+    Livewire::test(EditPurchaseOrder::class, ['record' => $order->id])->assertOk();
+})->with([
+    'draft with approval on'      => [OrderState::DRAFT, true],
+    'confirmed with approval off' => [OrderState::PURCHASE, false],
+]);
+
+it('refuses a save from a tab opened before the order went to approval', function () {
+    $user = purchaserWithApprovalOn();
+
+    $order = PurchaseHelper::order(['user_id' => $user->id, 'partner_reference' => 'before']);
+
+    $staleTab = Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set('data.partner_reference', 'after');
+
+    $order->update(['state' => OrderState::TO_APPROVE]);
+
+    $staleTab->call('save')->assertForbidden();
+
+    expect($order->refresh()->partner_reference)->toBe('before');
+});
+
+it('sends a purchaser to the view page after confirming an order over the approval amount', function () {
+    $user = purchaserWithApprovalOn();
+
+    $order = PurchaseHelper::order(['user_id' => $user->id, 'operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+    PurchaseHelper::line($order, PurchaseHelper::product(), qty: 1500, priceUnit: 30000);
+    PurchaseHelper::compute($order);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->callAction(ConfirmAction::class)
+        ->assertRedirect(QuotationResource::getUrl('view', ['record' => $order]));
+
+    expect($order->refresh()->state)->toBe(OrderState::TO_APPROVE);
+});
+
+it('names the confirm button and its notification after what happens to the order', function (OrderState $from, bool $approver, string $label, string $title, OrderState $to) {
+    $user = purchaserWithApprovalOn();
+
+    if ($approver) {
+        $user->forceFill(['resource_permission' => PermissionType::GLOBAL])->saveQuietly();
+    }
+
+    $order = PurchaseHelper::order(['state' => $from, 'user_id' => $user->id, 'operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+    PurchaseHelper::line($order, PurchaseHelper::product(), qty: 1500, priceUnit: 30000);
+    PurchaseHelper::compute($order);
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])
+        ->assertActionHasLabel(ConfirmAction::class, $label)
+        ->callAction(ConfirmAction::class)
+        ->assertNotified($title);
+
+    expect($order->refresh()->state)->toBe($to);
+})->with([
+    'purchaser sends a draft for approval' => [OrderState::DRAFT, false, 'Confirm Order', 'Order sent for approval', OrderState::TO_APPROVE],
+    'approver approves a waiting order'    => [OrderState::TO_APPROVE, true, 'Approve', 'Order approved', OrderState::PURCHASE],
+    'approver confirms a draft'            => [OrderState::DRAFT, true, 'Confirm Order', 'Order confirmed', OrderState::PURCHASE],
+]);

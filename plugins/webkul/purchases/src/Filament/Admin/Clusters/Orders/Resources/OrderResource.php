@@ -5,9 +5,12 @@ namespace Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Auth;
 use Webkul\Field\Filament\Traits\HasCustomFields;
 use Webkul\Product\Settings\ProductSettings;
+use Webkul\Purchase\Facades\PurchaseOrder as PurchaseOrderFacade;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Schemas\OrderForm;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Schemas\OrderInfolist;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource\Tables\OrdersTable;
@@ -37,6 +40,15 @@ class OrderResource extends Resource
             __('purchases::filament/admin/clusters/orders/resources/order.global-search.vendor') => $record->partner?->name ?? '—',
             __('purchases::filament/admin/clusters/orders/resources/order.global-search.amount') => money($record->total_amount ?? 0, $record->currency?->name) ?? '—',
         ];
+    }
+
+    public static function getEditAuthorizationResponse(Model $record): Response
+    {
+        if (PurchaseOrderFacade::isOrderLockedForUser($record, Auth::user())) {
+            return Response::deny();
+        }
+
+        return parent::getEditAuthorizationResponse($record);
     }
 
     public static function form(Schema $schema): Schema

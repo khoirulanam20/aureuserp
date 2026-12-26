@@ -5,10 +5,13 @@ namespace Webkul\Manufacturing\Models;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection;
 use Webkul\Inventory\Enums\MoveState;
+use Webkul\Inventory\Enums\ProductTracking;
 use Webkul\Inventory\Facades\Inventory as InventoryFacade;
 use Webkul\Inventory\Models\Location;
 use Webkul\Inventory\Models\Move as BaseMove;
+use Webkul\Inventory\Models\ProductQuantity;
 use Webkul\Inventory\Support\ProcurementOptions;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 
@@ -255,6 +258,39 @@ class Move extends BaseMove
 
             InventoryFacade::confirmMoves(collect([$move]));
         });
+    }
+
+    /**
+     * An actual-quantity order is one lot, so a raised consumption comes from the lot already reserved, as long as it has enough left.
+     */
+    protected function buildOverflowLines(float $quantity): Collection
+    {
+        $newLines = parent::buildOverflowLines($quantity);
+
+        $line = $this->lines->first();
+
+        if (
+            $newLines->isEmpty()
+            || $this->product->tracking !== ProductTracking::LOT
+            || ! $line?->lot_id
+            || $this->lines->pluck('lot_id')->unique()->count() !== 1
+            || ! $this->rawMaterialOrder?->billOfMaterial?->uses_actual_quantity
+        ) {
+            return $newLines;
+        }
+
+        $available = ProductQuantity::availableFor($this->product, $line->sourceLocation, $line->lot, $line->package, strict: true);
+
+        if (float_compare($available, $this->uom->computeQuantity($quantity, $this->product->uom), precisionRounding: $this->product->uom->rounding) < 0) {
+            return $newLines;
+        }
+
+        return $newLines->map(fn (array $attributes): array => [
+            ...$attributes,
+            'lot_id'             => $line->lot_id,
+            'source_location_id' => $line->source_location_id,
+            'package_id'         => $line->package_id,
+        ]);
     }
 
     public function runProcurement() {}

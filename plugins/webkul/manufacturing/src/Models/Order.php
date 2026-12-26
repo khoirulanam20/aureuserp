@@ -293,21 +293,27 @@ class Order extends Model
         return $deliveryCount;
     }
 
+    /**
+     * Components the bill of material expects for this order against the components consumed, in percent.
+     * Both sides are in the reference unit of their category, so a gram and a ton can be added up.
+     */
     public function getConsumptionEfficiencyAttribute(): ?float
     {
-        $bomLines = $this->billOfMaterial?->lines ?? collect();
-
-        if ($bomLines->isEmpty()) {
+        if ((float) $this->billOfMaterial?->quantity <= 0 || $this->billOfMaterial->lines->isEmpty()) {
             return null;
         }
 
-        $expected = $bomLines->sum(fn ($line) => (float) $line->quantity * (float) $this->quantity);
-
-        $actual = $this->rawMaterialMoves->sum(fn ($move) => (float) $move->quantity);
+        $actual = $this->rawMaterialMoves->sum(fn ($move) => (float) $move->quantity / ((float) $move->uom?->factor ?: 1));
 
         if ($actual <= 0) {
             return null;
         }
+
+        $expectedMoves = collect($this->getMovesRawValues());
+
+        $uoms = UOM::withTrashed()->findMany($expectedMoves->pluck('uom_id')->unique())->keyBy('id');
+
+        $expected = $expectedMoves->sum(fn (array $move) => (float) $move['product_uom_qty'] / ((float) $uoms->get($move['uom_id'])?->factor ?: 1));
 
         return round(($expected / $actual) * 100, 2);
     }
@@ -1292,7 +1298,8 @@ class Order extends Model
     }
 
     /**
-     * Loss from the upstream order's raw input down to this order's output, for one lot.
+     * Loss from the upstream order's raw input down to this order's output, for the part of the lot this order consumes.
+     * The rest of the lot belongs to other orders or is still in stock, so it is not a loss of this order.
      *
      * ponytail: one level upstream and one UoM (kg); walk further up or convert UoMs if longer chains appear.
      *
@@ -1304,7 +1311,17 @@ class Order extends Model
             return null;
         }
 
-        $input = (float) $upstream->rawMaterialMoves()->sum('quantity');
+        $upstreamOutput = (float) $upstream->quantity;
+
+        if ($upstreamOutput <= 0) {
+            return null;
+        }
+
+        $consumed = (float) $this->rawMaterialMoves()
+            ->whereHas('lines', fn ($query) => $query->where('lot_id', $upstream->producing_lot_id))
+            ->sum('product_uom_qty');
+
+        $input = (float) $upstream->rawMaterialMoves()->sum('quantity') * $consumed / $upstreamOutput;
 
         if ($input <= 0) {
             return null;
@@ -1465,6 +1482,9 @@ class Order extends Model
             ]));
     }
 
+    /**
+     * Components consumed in another quantity than expected: the typed quantity on an actual-quantity order, the BoM ratio otherwise.
+     */
     public function getConsumptionIssues(): array
     {
         $issues = [];
@@ -1477,7 +1497,9 @@ class Order extends Model
             return $issues;
         }
 
-        $expectedMoveValues = $this->getMovesRawValues();
+        $expectedMoveValues = $this->billOfMaterial->uses_actual_quantity
+            ? $this->rawMaterialMoves
+            : $this->getMovesRawValues();
 
         $expectedQtyByProduct = [];
 
