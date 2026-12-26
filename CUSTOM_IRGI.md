@@ -1302,6 +1302,47 @@ Berlaku untuk BoM dengan dan tanpa **Actual quantity**.
 
 ---
 
+## 19. ERP-97 — Delivery tetap "Waiting Another Operation" setelah MO Done
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Inventory → Operations → Deliveries
+**Tanggal:** 2026-12-26
+
+### 19.1 Penyebab
+
+MO otomatis dari Sales Order (ERP-59) berstatus Draft. Saat MO Draft diedit (qty, BoM, dll.), finished move-nya dihapus lalu dibuat ulang, tetapi hubungannya ke delivery tidak ikut dibuat ulang. Delivery menunggu MO yang sudah tidak terhubung, sehingga **Check Availability** tidak berefek.
+
+### 19.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| MO Draft diedit, lalu Done | Delivery tetap Waiting, qty 0 | Delivery **Ready**, lot hasil produksi ter-reserve |
+| Produksi 98 dari pesanan 100 | Delivery tetap Waiting, qty 0 | 98 ter-reserve, delivery **Ready** (kebijakan kirim parsial) |
+| Delivery lama yang sudah putus | Pilih lot manual | `php artisan migrate`, lalu klik **Check Availability** |
+
+### 19.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `chainFinishedMovesToDestinations()`, dipanggil setiap finished move dibuat ulang |
+| `plugins/webkul/manufacturing/database/migrations/2026_12_26_000001_relink_deliveries_to_manufacturing_orders.php` | **Baru**: menyambungkan ulang delivery terbuka yang sudah putus |
+| `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| `plugins/webkul/manufacturing/tests/Feature/SaleOrderAutoManufacturingTest.php` | +3 test |
+
+### 19.4 Pengujian manual
+
+1. Confirm SO untuk produk ber-route **Manufacture**. MO Draft dan delivery **Waiting** terbentuk.
+2. Buka MO → **Edit**, ubah **Quantity**, lalu **Save**.
+3. **Confirm** MO dan selesaikan sampai **Done**.
+4. Buka delivery SO: status **Ready**, dan lot hasil produksi sudah terisi.
+5. Delivery lama yang putus: jalankan `php artisan migrate`, buka delivery, klik **Check Availability** → **Ready**.
+
+### 19.5 Batasan
+
+- Check Availability tetap tidak menampilkan pesan bila tidak ada stok yang bisa di-reserve (berlaku untuk semua transfer).
+- Bila produk MO diganti saat Draft, MO tidak disambungkan ke delivery produk lama.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
