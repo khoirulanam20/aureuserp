@@ -354,7 +354,7 @@ Briket diproduksi per pesanan (*make-to-order*). Di ERP-58, MO baru dibuat setel
 | Pemicu | Tombol **Confirm** yang sudah ada di quotation. Tidak ada tombol baru |
 | Produk mana | Hanya produk yang dipasangi route **Manufacture** |
 | Stok briket sudah ada | MO **tetap** dibuat sebesar qty pesanan (MTO murni, stok diabaikan) |
-| Status MO | **Confirmed** |
+| Status MO | **Draft** (masih bisa diubah, di-confirm manual oleh PPIC) |
 | Approval berjenjang | Belum ada di kode, jadi ditunda ke task terpisah |
 | Tombol ERP-58 | Tetap ada, untuk produk tanpa route Manufacture. Tidak membuat MO ganda |
 | Ubah file inti inventories | **Tidak**. Diisi lewat binding dari plugin manufacturing |
@@ -363,7 +363,7 @@ Briket diproduksi per pesanan (*make-to-order*). Di ERP-58, MO baru dibuat setel
 
 | | Before | After |
 |---|---|---|
-| Confirm SO berisi produk dengan route **Manufacture** | Hanya delivery yang dibuat (dari stok) | Delivery **Waiting** + MO **Confirmed** untuk produk itu |
+| Confirm SO berisi produk dengan route **Manufacture** | Hanya delivery yang dibuat (dari stok) | Delivery **Waiting** + MO **Draft** untuk produk itu |
 | Confirm SO berisi produk tanpa route Manufacture | Delivery dari stok | Sama (tidak ada MO) |
 | Produk ber-route Manufacture tanpa BoM | — | Confirm menampilkan error "No bill of material found to manufacture …" |
 | MO selesai (Produce) | — | Delivery SO otomatis menjadi **Ready** |
@@ -379,12 +379,12 @@ Confirm SO → procurement di lokasi Customer
   → route Manufacture: "WH: Stock → Customers (Manufacture)" (PULL, Make To Order)
       → delivery move WAITING → procurement di WH/Stock
   → route Manufacture: "WH: Production → Stock" (action MANUFACTURE)
-      → runManufactureRules() → MO dibuat dan di-confirm, finished move → delivery move
+      → runManufactureRules() → MO dibuat (Draft), finished move → delivery move
 ```
 
 1. **Route & rule.** `Manufacturing\Models\Warehouse::createManufactureToOrderRules()` membuat (atau memakai ulang) route **Manufacture** per company (`product_selectable`) dan dua rule per warehouse. Id rule disimpan di kolom yang sudah ada: `manufacture_mto_pull_id` dan `manufacture_pull_id`. Method ini dipanggil saat warehouse dibuat atau plugin di-install. Migrasi `2026_12_16_000001_create_manufacture_route_for_existing_warehouses` menambahkannya ke warehouse yang sudah ada.
 2. **Binding.** `ManufacturingServiceProvider::packageRegistered()` mem-bind `Inventory\Services\ProcurementRunner` ke `Manufacturing\Services\ProcurementRunner`, yang meng-override `runManufactureRules()`. File inventories tidak diubah.
-3. **Pembuatan MO.** Pembuatan MO di `SaleOrderManufacturer` (ERP-58) dipecah menjadi `createManufacturingOrder()`, yang dipakai bersama oleh tombol dan procurement. Untuk procurement: BoM default produk, `sale_order_id` dari procurement group SO, origin nomor SO, deadline dari SO. Delivery move diberi `created_order_id`, dan finished move MO di-chain ke delivery move. Setelah itu `OrderWorkflow::confirm()` dijalankan.
+3. **Pembuatan MO.** Pembuatan MO di `SaleOrderManufacturer` (ERP-58) dipecah menjadi `createManufacturingOrder()`, yang dipakai bersama oleh tombol dan procurement. Untuk procurement: BoM default produk, `sale_order_id` dari procurement group SO, origin nomor SO, deadline dari SO. Delivery move diberi `created_order_id`, dan finished move MO di-chain ke delivery move. MO **tidak** di-confirm otomatis: tetap Draft supaya qty/BoM/komponen masih bisa diubah, lalu di-confirm manual.
 4. **Link di quotation.** `QuotationInfolist::manufacturingOrdersEntry()` dipakai di infolist (View) dan form (Edit). Field hanya tampil kalau plugin manufacturing terpasang dan SO punya MO.
 
 ### 3.6 File terdampak
@@ -414,7 +414,7 @@ Hasil terakhir: lihat 3.10.
 
 | No | Skenario | Hasil yang diharapkan |
 |---|---|---|
-| 1 | Confirm SO briket (route Manufacture + BoM), qty 5 | 1 MO Confirmed, qty 5, origin = nomor SO, customer & negara terisi, komponen 10, delivery Waiting dan ter-chain ke MO |
+| 1 | Confirm SO briket (route Manufacture + BoM), qty 5 | 1 MO Draft, qty 5, origin = nomor SO, customer & negara terisi, komponen 10, delivery Waiting dan ter-chain ke MO |
 | 2 | Produce MO (bahan tersedia) | Delivery menjadi Ready (Assigned) |
 | 3 | Produk tanpa route Manufacture | Tidak ada MO, delivery biasa |
 | 4 | Route Manufacture tanpa BoM | Confirm gagal dengan nama produk di pesan error |
@@ -465,7 +465,7 @@ Lokasi checkbox route produk (dipakai di beberapa skenario):
 
 | Bagian | Field | Nilai |
 |---|---|---|
-| Atas | Status | **Confirmed** |
+| Atas | Status | **Draft** |
 | General | Product | Briket |
 | General | Customer | **Tanaka Furniture** (link ke SO) |
 | General | Destination Country | **Japan** |
@@ -486,7 +486,7 @@ Lokasi checkbox route produk (dipakai di beberapa skenario):
 
 3. Tambah stok bahan: **Inventory → Operations → Adjustments → Quantities** → klik **Add Quantity** → pilih **Product** `Arang kelapa`, isi **Counted Quantity** `10` (minimal sejumlah Components di skenario C) → simpan. Di baris yang muncul, klik **Apply** supaya stok benar-benar masuk.
    > Angka `0` / `-` di daftar produk adalah stok on hand. Untuk mengubah stok, ubah **Counted Quantity** di halaman Quantities lalu klik **Apply**.
-4. Buka MO dari skenario C (halaman View), lalu klik **Check Availability**. Komponen menjadi tersedia.
+4. Buka MO dari skenario C (halaman View), klik **Confirm** (status jadi Confirmed), lalu klik **Check Availability**. Komponen menjadi tersedia.
 5. Klik **Edit** di kanan atas. Di halaman **Edit**, klik **Produce All** (tombol ini **hanya ada di halaman Edit**, tidak di View). Kalau muncul dialog, klik **Confirm**.
 6. MO berstatus **Done**. Buka lagi delivery dari langkah 2.
 
@@ -514,7 +514,7 @@ Lokasi checkbox route produk (dipakai di beberapa skenario):
 |---|---|---|---|---|
 | A | Persiapan | Checkbox Manufacture ada, BoM Briket ada | | |
 | B | Centang route + Confirm SO Briket | Link nomor MO tampil di section General quotation | | |
-| C | Isi MO | Confirmed, qty 5, Customer & Country terisi | | |
+| C | Isi MO | Draft, qty 5, Customer & Country terisi | | |
 | D | Delivery | Waiting, lalu Ready setelah MO selesai | | |
 | E | Produk tanpa route | Tidak ada MO | | |
 | F | Tanpa BoM | Error jelas | | |
@@ -523,7 +523,7 @@ Kalau ada hasil yang tidak sesuai, catat nomor SO/MO, screenshot halaman, dan la
 
 ### 3.9 Batasan / di luar cakupan
 
-- **Approval berjenjang** belum ada. Nanti cukup ditahan sebelum `OrderWorkflow::confirm()` di `Manufacturing\Services\ProcurementRunner`.
+- **Approval berjenjang** belum ada. MO otomatis sudah dibuat Draft, jadi approval nanti cukup dipasang di tombol Confirm MO.
 - Konfirmasi SO di sistem ini **tidak** berjalan dalam satu transaksi (perilaku bawaan). Kalau error "tanpa BoM" muncul, status SO sudah menjadi Sales Order dan delivery sudah dibuat tanpa MO. Perbaiki BoM, lalu pakai tombol ERP-58.
 - Mengubah qty atau membatalkan SO **tidak** memperbarui atau membatalkan MO.
 - Rule memakai lokasi **WH/Stock**. Untuk warehouse dengan Manufacture 3 langkah atau Delivery 2/3 langkah, rantai MO → delivery belum disesuaikan (hanya teruji untuk 1 langkah).
@@ -1259,6 +1259,120 @@ Berlaku untuk BoM dengan dan tanpa **Actual quantity**.
 | `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Mencatat komponen yang diketik |
 | `.../ManufacturingOrderResource/Pages/EditManufacturingOrder.php` | `handleRecordUpdate()` mengembalikan angka yang diketik |
 | `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderActualQuantityTest.php` | +4 test |
+
+---
+
+## 18. ERP-100 — Tombol Create Manufacturing Order di komponen MO
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders → Edit (tab Components)
+**Tanggal:** 2026-12-26
+
+### 18.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Ikon di baris komponen yang kurang | Create Purchase, Delete | Create Purchase, **Create Manufacturing Order**, Delete |
+| Membuat MO untuk komponen yang kurang | Manual dari menu MO | Klik ikon → konfirmasi → MO **Draft** sebesar kekurangan, origin = nomor MO asal |
+
+### 18.2 Aturan
+
+- Ikon tampil bila komponen kurang (hitungan sama dengan Create Purchase) dan user boleh membuat MO.
+- Produk **tanpa BoM**: klik ikon menampilkan peringatan "Cannot create a manufacturing order" dan MO tidak dibuat.
+- Ikon hilang selama MO komponen dari MO asal yang sama masih terbuka, supaya tidak dobel. Muncul lagi bila MO itu Cancelled, atau Done tetapi komponen masih kurang.
+- MO tidak di-confirm otomatis (sama dengan ERP-59). Pembuatan memakai `SaleOrderManufacturer::createManufacturingOrder()`.
+- MO baru tidak di-chain ke MO asal. Setelah selesai, klik **Check Availability** di MO asal.
+
+### 18.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../ManufacturingOrderResource/Schemas/ManufacturingOrderForm.php` | Aksi `createManufacturingOrder` |
+| `plugins/webkul/manufacturing/src/Services/SaleOrderManufacturer.php` | `createForShortage()` |
+| `plugins/webkul/manufacturing/resources/lang/{en,ar,es,fr,pt_BR}/.../manufacturing-order.php` | Teks tombol, konfirmasi, notifikasi |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderCreateManufacturingOrderTest.php` | 5 test (baru) |
+
+### 18.4 Pengujian manual
+
+1. Siapkan komponen yang punya BoM dan stoknya kurang.
+2. Buat MO yang memakai komponen itu, **Confirm**, lalu buka halaman **Edit** → tab **Components**.
+3. Klik ikon gudang di samping ikon keranjang → **Confirm**.
+4. Klik **Open** di notifikasi: MO baru berstatus **Draft**, qty sebesar kekurangan.
+5. Kembali ke MO asal: ikon tersebut sudah tidak tampil.
+6. Buka MO yang komponennya kurang dan tidak punya BoM, klik ikon gudang: muncul peringatan, tidak ada MO baru.
+
+---
+
+## 19. ERP-97 — Delivery tetap "Waiting Another Operation" setelah MO Done
+
+**Modul:** Manufacturing → Operations → Manufacturing Orders, Inventory → Operations → Deliveries
+**Tanggal:** 2026-12-26
+
+### 19.1 Penyebab
+
+MO otomatis dari Sales Order (ERP-59) berstatus Draft. Saat MO Draft diedit (qty, BoM, dll.), finished move-nya dihapus lalu dibuat ulang, tetapi hubungannya ke delivery tidak ikut dibuat ulang. Delivery menunggu MO yang sudah tidak terhubung, sehingga **Check Availability** tidak berefek.
+
+### 19.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| MO Draft diedit, lalu Done | Delivery tetap Waiting, qty 0 | Delivery **Ready**, lot hasil produksi ter-reserve |
+| Produksi 98 dari pesanan 100 | Delivery tetap Waiting, qty 0 | 98 ter-reserve, delivery **Ready** (kebijakan kirim parsial) |
+| Delivery lama yang sudah putus | Pilih lot manual | `php artisan migrate`, lalu klik **Check Availability** |
+
+### 19.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Models/Order.php` | `chainFinishedMovesToDestinations()`, dipanggil setiap finished move dibuat ulang |
+| `plugins/webkul/manufacturing/database/migrations/2026_12_26_000001_relink_deliveries_to_manufacturing_orders.php` | **Baru**: menyambungkan ulang delivery terbuka yang sudah putus |
+| `plugins/webkul/manufacturing/src/ManufacturingServiceProvider.php` | Daftarkan migrasi |
+| `plugins/webkul/manufacturing/tests/Feature/SaleOrderAutoManufacturingTest.php` | +3 test |
+
+### 19.4 Pengujian manual
+
+1. Confirm SO untuk produk ber-route **Manufacture**. MO Draft dan delivery **Waiting** terbentuk.
+2. Buka MO → **Edit**, ubah **Quantity**, lalu **Save**.
+3. **Confirm** MO dan selesaikan sampai **Done**.
+4. Buka delivery SO: status **Ready**, dan lot hasil produksi sudah terisi.
+5. Delivery lama yang putus: jalankan `php artisan migrate`, buka delivery, klik **Check Availability** → **Ready**.
+
+### 19.5 Batasan
+
+- Check Availability tetap tidak menampilkan pesan bila tidak ada stok yang bisa di-reserve (berlaku untuk semua transfer).
+- Bila produk MO diganti saat Draft, MO tidak disambungkan ke delivery produk lama.
+
+---
+
+## 20. ERP-98 — Company kosong setelah memilih produk di form BoM
+
+**Modul:** Manufacturing → Products → Bills of Materials (Create / Edit), Products → tab Bills of Materials
+**Tanggal:** 2026-12-26
+
+### 20.1 Penyebab
+
+Produk yang dipakai bersama antar-company tidak punya Company. Saat produk itu dipilih, nilai kosongnya menimpa Company di form BoM.
+
+### 20.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| Pilih produk/varian tanpa Company | Company di form menjadi kosong, BoM gagal disimpan | Company di form tetap terisi |
+| Pilih produk/varian yang punya Company | Company mengikuti produk | Sama (tidak berubah) |
+| Create BoM dari halaman produk tanpa Company | Company kosong | Terisi company aktif |
+
+### 20.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `.../BillsOfMaterialResource/Schemas/BillOfMaterialForm.php` | Company form dipertahankan bila produk/varian tidak punya Company |
+| `.../ProductResource/Pages/ManageBillsOfMaterials.php` | Company default ke company aktif |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/BillOfMaterialCompanyTest.php` | 3 test (baru) |
+
+### 20.4 Pengujian manual
+
+1. Siapkan produk dengan **Company** kosong.
+2. Buka **Bills of Materials** → **Create**, pastikan Company terisi, lalu pilih produk itu.
+3. Company tetap terisi dan BoM bisa disimpan.
 
 ---
 

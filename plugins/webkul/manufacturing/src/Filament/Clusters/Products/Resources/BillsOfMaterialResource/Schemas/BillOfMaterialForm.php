@@ -99,7 +99,7 @@ class BillOfMaterialForm
                                         $set('product_variant_id', $product->id);
                                         $set('product_id', $product->parent_id);
                                     })
-                                    ->afterStateUpdated(function (Set $set, ?string $state): void {
+                                    ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
                                         $product = Product::query()->find($state);
 
                                         if (! $product) {
@@ -108,7 +108,7 @@ class BillOfMaterialForm
 
                                         $set('product_variant_id', null);
                                         $set('uom_id', $product->uom_id);
-                                        $set('company_id', $product->company_id);
+                                        $set('company_id', $product->company_id ?? $get('company_id'));
                                     })
                                     ->required()
                                     ->columnSpanFull(),
@@ -122,7 +122,7 @@ class BillOfMaterialForm
                                     ->native(false)
                                     ->live()
                                     ->dehydrated(false)
-                                    ->afterStateUpdated(function (Set $set, ?string $state): void {
+                                    ->afterStateUpdated(function (Set $set, Get $get, ?string $state): void {
                                         $variant = Product::query()->find($state);
 
                                         if (! $variant) {
@@ -130,7 +130,7 @@ class BillOfMaterialForm
                                         }
 
                                         $set('uom_id', $variant->uom_id);
-                                        $set('company_id', $variant->company_id);
+                                        $set('company_id', $variant->company_id ?? $get('company_id'));
                                     })
                                     ->columnSpanFull(),
                                 FusedGroup::make([

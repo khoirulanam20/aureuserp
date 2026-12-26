@@ -54,6 +54,17 @@ return [
                     'forecast'                        => 'Forecast',
                 ],
                 'actions' => [
+                    'create-purchase'            => 'Create Purchase',
+                    'create-manufacturing-order' => [
+                        'label'               => 'Create Manufacturing Order',
+                        'description'         => 'A draft manufacturing order will be created for the missing quantity of this component.',
+                        'notification'        => 'Draft manufacturing order :order created',
+                        'open'                => 'Open',
+                        'no-bill-of-material' => [
+                            'title' => 'Cannot create a manufacturing order',
+                            'body'  => ':product has no bill of material. Create one first.',
+                        ],
+                    ],
                     'create-purchase' => 'Create Purchase',
                     'on-order'        => 'On order: :quantity :uom (:orders)',
                 ],

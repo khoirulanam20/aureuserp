@@ -10,6 +10,7 @@ use Filament\Forms\Components\Hidden;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
+use Filament\Notifications\Notification;
 use Filament\Schemas\Components\Callout;
 use Filament\Schemas\Components\FusedGroup;
 use Filament\Schemas\Components\Grid;
@@ -47,6 +48,7 @@ use Webkul\Manufacturing\Models\Operation;
 use Webkul\Manufacturing\Models\Order;
 use Webkul\Manufacturing\Models\Product;
 use Webkul\Manufacturing\Models\WorkOrder;
+use Webkul\Manufacturing\Services\SaleOrderManufacturer;
 use Webkul\PluginManager\Package;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource;
@@ -730,6 +732,52 @@ class ManufacturingOrderForm
                         $livewire->getRecord(),
                         $get("rawMaterialMoves.{$arguments['item']}.id"),
                     ) !== null),
+                Action::make('createManufacturingOrder')
+                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.label'))
+                    ->tooltip(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.label'))
+                    ->icon('heroicon-m-building-storefront')
+                    ->requiresConfirmation()
+                    ->modalDescription(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.description'))
+                    ->modalHidden(fn (array $arguments, Get $get, $livewire): bool => ! static::componentBillOfMaterialId(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.product_id"),
+                    ))
+                    ->visible(fn (array $arguments, Get $get, $livewire): bool => static::shortageToManufacture(
+                        $livewire->getRecord(),
+                        $get("rawMaterialMoves.{$arguments['item']}.id"),
+                    ) !== null)
+                    ->action(function (array $arguments, Get $get, $livewire): void {
+                        $move = static::shortageToManufacture(
+                            $livewire->getRecord(),
+                            $get("rawMaterialMoves.{$arguments['item']}.id"),
+                        );
+
+                        if (! $move) {
+                            return;
+                        }
+
+                        if (! static::componentBillOfMaterialId($livewire->getRecord(), $move->product_id)) {
+                            Notification::make()
+                                ->warning()
+                                ->title(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.no-bill-of-material.title'))
+                                ->body(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.no-bill-of-material.body', ['product' => $move->product?->name]))
+                                ->send();
+
+                            return;
+                        }
+
+                        $order = app(SaleOrderManufacturer::class)->createForShortage($move);
+
+                        Notification::make()
+                            ->success()
+                            ->title(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.notification', ['order' => $order->name]))
+                            ->actions([
+                                Action::make('open')
+                                    ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.tabs.components.actions.create-manufacturing-order.open'))
+                                    ->url(ManufacturingOrderResource::getUrl('edit', ['record' => $order]), shouldOpenInNewTab: true),
+                            ])
+                            ->send();
+                    }),
                 Action::make('openPurchase')
                     ->tooltip(fn (array $arguments, Get $get, $livewire): ?string => static::openPurchaseTooltip(
                         $livewire->getRecord(),
@@ -1301,6 +1349,39 @@ class ManufacturingOrderForm
             'on_order' => $productUom->computeQuantity($onOrder, $move->uom, roundingMethod: 'HALF-UP'),
             'to_buy'   => $productUom->computeQuantity(max($toBuy, 0), $move->uom, roundingMethod: 'HALF-UP'),
         ];
+    }
+
+    /**
+     * The component move when it is short and no open manufacturing order was already
+     * created for it from this order.
+     */
+    private static function shortageToManufacture(?Order $order, mixed $moveId): ?Move
+    {
+        if (! $order || blank($moveId) || ! ManufacturingOrderResource::canCreate()) {
+            return null;
+        }
+
+        $move = Move::query()->where('raw_material_order_id', $order->id)->find($moveId);
+
+        if (! $move || $move->shortageQuantity() <= 0) {
+            return null;
+        }
+
+        $alreadyOrdered = Order::query()
+            ->where('origin', $order->name)
+            ->where('product_id', $move->product_id)
+            ->where('company_id', $order->company_id)
+            ->whereNotIn('state', [ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])
+            ->exists();
+
+        return $alreadyOrdered ? null : $move;
+    }
+
+    private static function componentBillOfMaterialId(?Order $order, mixed $productId): ?int
+    {
+        $product = Product::query()->withTrashed()->find($productId);
+
+        return $product ? BillOfMaterial::defaultIdFor($product, $order?->company_id) : null;
     }
 
     private static function shortageIcon(string $tooltip): ?Htmlable
