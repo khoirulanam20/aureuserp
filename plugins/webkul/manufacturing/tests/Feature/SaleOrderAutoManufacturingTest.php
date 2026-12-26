@@ -70,14 +70,14 @@ beforeEach(function () {
     };
 });
 
-it('creates a confirmed manufacturing order chained to the delivery when a sale order is confirmed', function () {
+it('creates a draft manufacturing order chained to the delivery when a sale order is confirmed', function () {
     ($this->useManufactureRoute)($this->briquette);
 
     $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
 
     $manufacturingOrder = Order::query()->where('sale_order_id', $saleOrder->id)->sole();
 
-    expect($manufacturingOrder->state)->toBe(ManufacturingOrderState::CONFIRMED)
+    expect($manufacturingOrder->state)->toBe(ManufacturingOrderState::DRAFT)
         ->and($manufacturingOrder->product_id)->toBe($this->briquette->id)
         ->and((float) $manufacturingOrder->quantity)->toBe(5.0)
         ->and($manufacturingOrder->origin)->toContain($saleOrder->name)
@@ -97,7 +97,7 @@ it('makes the delivery ready once the manufacturing order is done', function () 
 
     $saleOrder = ($this->confirmOrderFor)($this->briquette, 5);
 
-    ManufacturingHelper::produce(Order::query()->where('sale_order_id', $saleOrder->id)->sole());
+    ManufacturingHelper::produce(ManufacturingHelper::confirm(Order::query()->where('sale_order_id', $saleOrder->id)->sole()));
 
     expect(SaleHelper::customerDelivery($saleOrder->refresh())->moves->first()->refresh()->state)
         ->toBe(MoveState::ASSIGNED);
