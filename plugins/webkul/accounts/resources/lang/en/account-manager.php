@@ -47,4 +47,8 @@ return [
             'account-details'       => 'on this account details:',
         ],
     ],
+
+    'payment' => [
+        'amount-positive' => 'The payment amount must be greater than 0.',
+    ],
 ];

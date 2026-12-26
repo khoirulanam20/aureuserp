@@ -109,7 +109,7 @@ class PaymentForm
                                                     ->label(__('accounts::filament/resources/payment.form.sections.fields.amount'))
                                                     ->default(0)
                                                     ->numeric()
-                                                    ->minValue(0)
+                                                    ->rule('gt:0')
                                                     ->maxValue(99999999999)
                                                     ->required(),
                                                 Select::make('currency_id')

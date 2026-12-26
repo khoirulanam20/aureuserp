@@ -47,4 +47,8 @@ return [
             'account-details'       => 'sur les coordonnées de ce compte :',
         ],
     ],
+
+    'payment' => [
+        'amount-positive' => 'Le montant du paiement doit être supérieur à 0.',
+    ],
 ];

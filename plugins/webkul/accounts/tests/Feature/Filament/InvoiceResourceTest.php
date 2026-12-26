@@ -190,3 +190,20 @@ it('marks all payments paid once the invoice is fully paid in installments', fun
         fn ($payment) => expect($payment->state)->toBe(PaymentStatus::PAID)
     );
 });
+
+it('refuses to pay a invoice with an amount that is not above zero', function (float $amount) {
+    FilamentHelper::actingAs(['view_any_account_invoice', 'update_account_invoice']);
+
+    AccountHelper::bankJournal();
+
+    $invoice = postedInvoiceRecord();
+    $residual = (float) $invoice->amount_residual;
+
+    Livewire::test(EditInvoice::class, ['record' => $invoice->id])
+        ->callAction(PayAction::class, data: ['amount' => $amount])
+        ->assertHasActionErrors(['amount' => 'gt']);
+
+    expect($invoice->refresh()->payment_state)->toBe(PaymentState::NOT_PAID)
+        ->and((float) $invoice->amount_residual)->toBe($residual)
+        ->and($invoice->matchedPayments)->toHaveCount(0);
+})->with(['zero' => 0, 'negative' => -5000]);
