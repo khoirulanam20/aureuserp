@@ -69,21 +69,21 @@ class JournalItemsTable
                 TextColumn::make('debit')
                     ->placeholder('-')
                     ->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.columns.debit'))
-                    ->money(fn ($record) => $record->currency?->name)
+                    ->money(fn ($record) => $record->company?->currency?->name)
                     ->sortable()
                     ->summarize(Sum::make()->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.total')))
                     ->weight(FontWeight::Bold),
                 TextColumn::make('credit')
                     ->placeholder('-')
                     ->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.columns.credit'))
-                    ->money(fn ($record) => $record->currency?->name)
+                    ->money(fn ($record) => $record->company?->currency?->name)
                     ->sortable()
                     ->summarize(Sum::make()->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.total')))
                     ->weight(FontWeight::Bold),
                 TextColumn::make('balance')
                     ->placeholder('-')
                     ->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.columns.balance'))
-                    ->money(fn ($record) => $record->currency?->name)
+                    ->money(fn ($record) => $record->company?->currency?->name)
                     ->sortable()
                     ->summarize(Sum::make()->label(__('accounting::filament/clusters/accounting/resources/journal-item.table.total')))
                     ->toggleable(),
@@ -267,7 +267,7 @@ class JournalItemsTable
                     ->exporter(JournalItemExporter::class),
             ])
             ->modifyQueryUsing(function (Builder $query) {
-                $query->with(['currency', 'account', 'partner', 'journal', 'company', 'move']);
+                $query->with(['currency', 'account', 'partner', 'journal', 'company.currency', 'move']);
             })
             ->defaultSort('date', 'desc');
     }

@@ -41,7 +41,7 @@ return [
 
             'rates' => [
                 'title'       => 'Tasas de cambio',
-                'description' => 'Gestione las tasas de cambio históricas de esta moneda respecto a la moneda base (USD).',
+                'description' => 'Gestione las tasas de cambio históricas de esta moneda respecto a la moneda base (:currency).',
 
                 'fields' => [
                     'name'              => 'Fecha',

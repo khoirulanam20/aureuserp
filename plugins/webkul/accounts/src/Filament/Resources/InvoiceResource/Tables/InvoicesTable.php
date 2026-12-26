@@ -114,7 +114,7 @@ class InvoicesTable
                     ->searchable()
                     ->placeholder('-')
                     ->sortable()
-                    ->money(fn ($record) => $record->currency?->name)
+                    ->money(fn ($record) => $record->company?->currency?->name)
                     ->summarize(Sum::make()->label(__('accounts::filament/resources/invoice.table.total')))
                     ->toggleable(isToggledHiddenByDefault: false),
                 TextColumn::make('amount_total_in_currency_signed')
@@ -131,7 +131,7 @@ class InvoicesTable
                     ->placeholder('-')
                     ->sortable()
                     ->summarize(Sum::make()->label(__('accounts::filament/resources/invoice.table.summarizers.total')))
-                    ->money(fn ($record) => $record->currency?->name)
+                    ->money(fn ($record) => $record->company?->currency?->name)
                     ->toggleable(isToggledHiddenByDefault: false),
                 TextColumn::make('payment_state')
                     ->label(__('Payment State'))
@@ -362,7 +362,7 @@ class InvoicesTable
                 fn (Model $record): bool => $resource::can('delete', $record) && $record->state !== MoveState::POSTED,
             )
             ->modifyQueryUsing(function (Builder $query) {
-                $query->with('currency');
+                $query->with(['currency', 'company.currency']);
             });
     }
 }

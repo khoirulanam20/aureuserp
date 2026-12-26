@@ -89,3 +89,9 @@ it('shows the full rate on the view page', function () {
         ->assertDontSee('0.00006250')
         ->assertSee('16000');
 });
+
+it('names the actual base currency in the rates description', function () {
+    Livewire::test(EditCurrency::class, ['record' => $this->currency->id])
+        ->assertSee('relative to the base currency ('.default_currency_code().')')
+        ->assertDontSee(':currency');
+});
