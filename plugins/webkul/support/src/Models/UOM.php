@@ -86,6 +86,17 @@ class UOM extends Model
     }
 
     /**
+     * The precision quantities in this unit are compared with: that of the unit when it is finer than two decimals,
+     * so 0.125 kg is not treated as 0.13 kg.
+     */
+    public function quantityPrecision(): float
+    {
+        $rounding = (float) $this->rounding;
+
+        return $rounding > 0 ? min(0.01, $rounding) : 0.01;
+    }
+
+    /**
      * Convert the given quantity from the current UoM to a given one
      *
      * @param  float  $qty  The quantity to convert
@@ -187,11 +198,11 @@ class UOM extends Model
         switch (strtoupper($method)) {
             case 'CEILING':
             case 'UP':
-                return ceil($value * $factor) / $factor;
+                return ceil(strip_float_noise($value * $factor)) / $factor;
 
             case 'FLOOR':
             case 'DOWN':
-                return floor($value * $factor) / $factor;
+                return floor(strip_float_noise($value * $factor)) / $factor;
 
             case 'HALF-UP':
                 return round($value * $factor) / $factor;

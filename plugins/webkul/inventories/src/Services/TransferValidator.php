@@ -20,7 +20,7 @@ class TransferValidator
 
         $nothingPicked = $operation->moves
             ->filter(fn (Move $move) => ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
-            ->every(fn (Move $move) => float_is_zero($move->quantity, precisionDigits: 2));
+            ->every(fn (Move $move) => float_is_zero($move->quantity, precisionRounding: $move->uom->quantityPrecision()));
 
         if ($nothingPicked) {
             throw new \Exception(__('inventories::filament/clusters/operations/actions/validate.notification.warning.no-quantities-reserved.body'));

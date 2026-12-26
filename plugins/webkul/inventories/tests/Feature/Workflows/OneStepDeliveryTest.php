@@ -8,6 +8,7 @@ use Webkul\Inventory\Enums\ProcureMethod;
 use Webkul\Inventory\Enums\ReservationMethod;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Operation;
+use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../Helpers/InventoryHelper.php';
@@ -400,6 +401,20 @@ it('creates a backorder for the unpicked remainder', function () {
     expect(InventoryHelper::onHand($this->product, $this->stock))->toBe(4.0)
         ->and(InventoryHelper::reserved($this->product, $this->stock))->toBe(4.0);
 });
+
+it('splits a weight of three decimals without losing any of it', function (float $picked) {
+    $kg = UOM::query()->where('name', 'kg')->firstOrFail();
+    $product = InventoryHelper::product(['uom_id' => $kg->id, 'uom_po_id' => $kg->id]);
+
+    $operation = validatedOneStepDelivery($this->warehouse, $product, 10, 1.375, $picked);
+
+    $backorder = InventoryHelper::backorderOf($operation);
+
+    expect($backorder)->not->toBeNull()
+        ->and((float) $operation->moves->first()->quantity)->toEqualWithDelta($picked, 0.00001)
+        ->and((float) $backorder->moves->first()->product_uom_qty)->toEqualWithDelta(1.375 - $picked, 0.00001)
+        ->and(InventoryHelper::onHand($product, $this->stock))->toEqualWithDelta(10 - $picked, 0.00001);
+})->with([0.125, 0.0125, 1.372]);
 
 it('creates a backorder of a backorder when the remainder is again partially picked', function () {
     $operation = validatedOneStepDelivery($this->warehouse, $this->product, 10, 10, 6);

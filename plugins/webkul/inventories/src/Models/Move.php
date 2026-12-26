@@ -569,9 +569,11 @@ class Move extends Model
     {
         $roundedToUom = float_round($this->quantity, precisionRounding: $this->uom->rounding, roundingMethod: 'HALF-UP');
 
-        $roundedToDigits = float_round($this->quantity, precisionDigits: 2, roundingMethod: 'HALF-UP');
+        $precision = $this->uom->quantityPrecision();
 
-        if (float_compare($roundedToUom, $roundedToDigits, precisionDigits: 2) !== 0) {
+        $roundedToPrecision = float_round($this->quantity, precisionRounding: $precision, roundingMethod: 'HALF-UP');
+
+        if (float_compare($roundedToUom, $roundedToPrecision, precisionRounding: $precision) !== 0) {
             throw new \Exception(__('The quantity done for the product :product doesn\'t respect the rounding precision defined on the unit of measure :unit. Please change the quantity done or the rounding precision of your unit of measure.', [
                 'product' => $this->product->name,
                 'unit'    => $this->uom->name,
@@ -732,7 +734,7 @@ class Move extends Model
             float_compare(
                 $qty,
                 $this->uom->computeQuantity($uomQty, $this->product->uom, roundingMethod: 'HALF-UP'),
-                precisionDigits: 2
+                precisionRounding: $this->product->uom->quantityPrecision()
             ) === 0
         ) {
             $defaults = $this->buildSplitAttributes($uomQty);
@@ -748,7 +750,7 @@ class Move extends Model
 
         $remaining = float_round(
             $this->product->uom->computeQuantity(max(0, $this->product_qty - $qty), $this->uom, round: false),
-            precisionDigits: 2
+            precisionRounding: $this->uom->quantityPrecision()
         );
 
         $this->skipUnreserveOnQuantityChange = true;
@@ -896,12 +898,12 @@ class Move extends Model
     {
         $inMoveUom = float_round(
             $this->product->uom->computeQuantity($quantity, $this->uom, roundingMethod: 'HALF-UP'),
-            precisionDigits: 2
+            precisionRounding: $this->uom->quantityPrecision()
         );
 
         $roundTrip = $this->uom->computeQuantity($inMoveUom, $this->product->uom, roundingMethod: 'HALF-UP');
 
-        return float_compare($quantity, $roundTrip, precisionDigits: 2) === 0
+        return float_compare($quantity, $roundTrip, precisionRounding: $this->product->uom->quantityPrecision()) === 0
             ? ['qty' => $inMoveUom]
             : ['qty' => $quantity, 'uom_id' => $this->product->uom->id];
     }

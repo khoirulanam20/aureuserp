@@ -309,6 +309,16 @@ if (! function_exists('float_check_precision')) {
     }
 }
 
+if (! function_exists('strip_float_noise')) {
+    /**
+     * 0.07 / 0.01 is 7.000000000000001 in binary, which rounding up would turn into 8.
+     */
+    function strip_float_noise(float $value): float
+    {
+        return round($value, 6);
+    }
+}
+
 if (! function_exists('float_round')) {
     function float_round($value, $precisionDigits = null, $precisionRounding = null, $roundingMethod = 'HALF-UP')
     {
@@ -348,14 +358,14 @@ if (! function_exists('float_round')) {
 
             case 'UP':
                 $rounded = ($scaled > 0)
-                    ? ceil($scaled)
-                    : floor($scaled);
+                    ? ceil(strip_float_noise($scaled))
+                    : floor(strip_float_noise($scaled));
                 break;
 
             case 'DOWN':
                 $rounded = ($scaled > 0)
-                    ? floor($scaled)
-                    : ceil($scaled);
+                    ? floor(strip_float_noise($scaled))
+                    : ceil(strip_float_noise($scaled));
                 break;
 
             default:

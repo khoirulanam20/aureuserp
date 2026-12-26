@@ -18,7 +18,7 @@ class BackorderCreator
         $splitAttributes = collect();
 
         foreach ($moves as $move) {
-            if (float_compare($move->quantity, $move->product_uom_qty, precisionDigits: 2) >= 0) {
+            if (float_compare($move->quantity, $move->product_uom_qty, precisionRounding: $move->uom->quantityPrecision()) >= 0) {
                 continue;
             }
 
