@@ -161,3 +161,16 @@ it('reports the missing vendor as a notification instead of an exception page', 
     expect($order->refresh()->state)->toBe(ManufacturingOrderState::DRAFT)
         ->and(PurchaseOrder::query()->count())->toBe(0);
 });
+
+it('does not offer Create Purchase for a shortage the automatic draft already buys', function () {
+    $order = ManufacturingHelper::confirm(ManufacturingHelper::order($this->warehouse, $this->finished, $this->bom, 5));
+
+    $purchase = PurchaseOrder::query()->sole();
+
+    expect($purchase->origin)->toBe($order->name);
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->id])
+        ->assertOk()
+        ->assertDontSee('Create Purchase')
+        ->assertSee('On order: 10 Units');
+});

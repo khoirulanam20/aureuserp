@@ -55,6 +55,7 @@ return [
                 ],
                 'actions' => [
                     'create-purchase' => 'Créer un achat',
+                    'on-order'        => 'En commande : :quantity :uom (:orders)',
                 ],
             ],
             'work-orders' => [

@@ -5,9 +5,12 @@ namespace Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Number;
 use Illuminate\Support\Str;
+use Livewire\Attributes\Locked;
 use Webkul\Purchase\Facades\PurchaseOrder;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\OrderResource;
+use Webkul\Purchase\Models\OrderLine;
 use Webkul\Purchase\Models\Product;
 use Webkul\Purchase\Services\ProcurementPurchaser;
 use Webkul\Support\Filament\Concerns\HandlesCrossCompanyException;
@@ -21,6 +24,14 @@ class CreateOrder extends CreateRecord
     protected ?bool $hasDatabaseTransactions = true;
 
     protected static string $resource = OrderResource::class;
+
+    /**
+     * Open orders for the same origin the user has already been warned about.
+     *
+     * @var array<int, int>
+     */
+    #[Locked]
+    public array $acknowledgedOrderIds = [];
 
     public function getSubNavigation(): array
     {
@@ -54,9 +65,59 @@ class CreateOrder extends CreateRecord
             $this->form->fill(array_merge($this->form->getRawState(), array_filter($defaults, fn (mixed $value): bool => filled($value))));
 
             $this->data['products'] = collect($lines)->keyBy(fn (): string => (string) Str::uuid())->all();
+
+            $this->warnAboutOpenOrders();
         }
 
         $this->callHook('afterFill');
+    }
+
+    protected function beforeCreate(): void
+    {
+        if ($this->warnAboutOpenOrders()) {
+            $this->halt();
+        }
+    }
+
+    /**
+     * Warn once per open order that already buys one of these products for the same origin.
+     */
+    protected function warnAboutOpenOrders(): bool
+    {
+        $lines = app(ProcurementPurchaser::class)
+            ->openLines(
+                $this->data['origin'] ?? null,
+                collect($this->data['products'] ?? [])->pluck('product_id')->filter()->unique()->values()->all(),
+                $this->data['company_id'] ?? current_company_id(),
+            )
+            ->reject(fn (OrderLine $line): bool => in_array($line->order_id, $this->acknowledgedOrderIds, true));
+
+        if ($lines->isEmpty()) {
+            return false;
+        }
+
+        $this->acknowledgedOrderIds = [...$this->acknowledgedOrderIds, ...$lines->pluck('order_id')->unique()->values()->all()];
+
+        Notification::make()
+            ->warning()
+            ->persistent()
+            ->title(__('purchases::filament/admin/clusters/orders/resources/order/pages/create-order.open-orders.title', [
+                'origin' => $this->data['origin'],
+            ]))
+            ->body(__('purchases::filament/admin/clusters/orders/resources/order/pages/create-order.open-orders.body', [
+                'orders' => $lines
+                    ->map(fn (OrderLine $line): string => sprintf(
+                        '%s: %s %s %s',
+                        $line->order->name,
+                        $line->product->name,
+                        Number::format(app(ProcurementPurchaser::class)->openQuantity($line), maxPrecision: 4),
+                        $line->product->uom->name,
+                    ))
+                    ->implode(', '),
+            ]))
+            ->send();
+
+        return true;
     }
 
     protected function getRedirectUrl(): string

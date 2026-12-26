@@ -17,10 +17,10 @@ use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource\Pages\EditQuotation;
 use Webkul\Purchase\Models\Order;
 use Webkul\Purchase\Models\ProductSupplier;
-use Webkul\Support\Models\Currency;
 use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Security\Enums\PermissionType;
 use Webkul\Security\Models\User;
+use Webkul\Support\Models\Currency;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -283,6 +283,81 @@ it('prefills the create page from a Create Purchase link', function () {
         ->and((float) $line['product_qty'])->toBe(7.0)
         ->and((float) $line['price_unit'])->toBe(25.0);
 });
+
+/**
+ * The create page as opened from the Create Purchase link of MO/00009.
+ */
+function createPurchaseLink($product)
+{
+    return Livewire::withQueryParams(['product_id' => $product->id, 'qty' => 7, 'origin' => 'MO/00009'])
+        ->test(CreatePurchaseOrder::class)
+        ->assertOk()
+        ->fillForm([
+            'partner_id'        => PurchaseHelper::partner()->id,
+            'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+        ]);
+}
+
+function openPurchase($product, ?string $origin = 'MO/00009'): Order
+{
+    $order = PurchaseHelper::order(['origin' => $origin, 'user_id' => User::factory()->create()->id]);
+
+    PurchaseHelper::line($order, $product, 7, 10);
+
+    return $order;
+}
+
+it('warns when the linked order already has an open purchase, without blocking a second one', function () {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    openPurchase($product);
+
+    createPurchaseLink($product)
+        ->assertNotified('Purchase already in progress for MO/00009')
+        ->call('create')
+        ->assertHasNoFormErrors();
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(2);
+});
+
+it('holds the first save when another purchase appeared after the page was opened', function () {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    $page = createPurchaseLink($product)->assertNotNotified('Purchase already in progress for MO/00009');
+
+    openPurchase($product);
+
+    $page->call('create')->assertNotified('Purchase already in progress for MO/00009');
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(1);
+
+    $page->call('create')->assertHasNoFormErrors();
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe(2);
+});
+
+it('saves without a warning when the open purchase is for something else', function (?string $origin, bool $sameProduct) {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $product = PurchaseHelper::product();
+
+    openPurchase($sameProduct ? $product : PurchaseHelper::product(), $origin);
+
+    createPurchaseLink($product)
+        ->call('create')
+        ->assertHasNoFormErrors()
+        ->assertNotNotified('Purchase already in progress for MO/00009');
+
+    expect(Order::withoutGlobalScopes()->where('origin', 'MO/00009')->count())->toBe($origin === 'MO/00009' ? 2 : 1);
+})->with([
+    'no origin'     => [null, true],
+    'other origin'  => ['MO/00010', true],
+    'other product' => ['MO/00009', false],
+]);
 
 it('shows the freight on the purchase order view page', function () {
     $user = FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'view_purchase_purchase::order']);
