@@ -530,8 +530,8 @@ class OrderForm
                             }
                         };
                     })
-                    ->afterStateUpdated(function (Set $set, Get $get) {
-                        static::afterProductQtyUpdated($set, $get);
+                    ->afterStateUpdated(function (Set $set, Get $get, mixed $old) {
+                        static::afterProductQtyUpdated($set, $get, $old);
                     })
                     ->disabled(fn (): bool => in_array($record?->state, [OrderState::DONE, OrderState::CANCELED])),
 
@@ -743,7 +743,11 @@ class OrderForm
         self::calculateLineTotals($set, $get);
     }
 
-    private static function afterProductQtyUpdated(Set $set, Get $get): void
+    /**
+     * Only a price that still is the automatic one for the old quantity follows the new quantity (vendor price tiers);
+     * a price typed by the user stays.
+     */
+    private static function afterProductQtyUpdated(Set $set, Get $get, mixed $oldQuantity): void
     {
         if (! $get('product_id')) {
             return;
@@ -761,10 +765,11 @@ class OrderForm
 
         $set('product_packaging_qty', $packaging['packaging_qty'] ?? null);
 
-        if (! $get('from_requisition')) {
-            $priceUnit = static::calculateUnitPrice($get);
-
-            $set('price_unit', round($priceUnit, 2));
+        if (
+            ! $get('from_requisition')
+            && round((float) $get('price_unit'), 4) === round(static::calculateUnitPrice($get, $oldQuantity), 2)
+        ) {
+            $set('price_unit', round(static::calculateUnitPrice($get), 2));
         }
 
         self::calculateLineTotals($set, $get);
@@ -897,7 +902,7 @@ class OrderForm
         );
     }
 
-    private static function calculateUnitPrice($get)
+    private static function calculateUnitPrice($get, mixed $quantity = null)
     {
         $product = Product::find($get('product_id'));
 
@@ -907,7 +912,7 @@ class OrderForm
             $vendorPrices = $vendorPrices->where('partner_id', $get('../../partner_id'));
         }
 
-        $vendorPrices = $vendorPrices->where('min_qty', '<=', $get('product_qty') ?? 1);
+        $vendorPrices = $vendorPrices->where('min_qty', '<=', $quantity ?? $get('product_qty') ?? 1);
 
         $vendorPrice = static::resolveVendorPrice(
             $product,

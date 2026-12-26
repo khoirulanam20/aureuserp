@@ -595,8 +595,8 @@ class QuotationForm
                             }
                         };
                     })
-                    ->afterStateUpdated(function (Set $set, Get $get) {
-                        static::afterProductQtyUpdated($set, $get);
+                    ->afterStateUpdated(function (Set $set, Get $get, mixed $old) {
+                        static::afterProductQtyUpdated($set, $get, $old);
                     })
                     ->disabled(fn (): bool => $record?->locked || in_array($record?->state, [OrderState::CANCEL])),
                 TextInput::make('qty_delivered')
@@ -1094,7 +1094,11 @@ class QuotationForm
         self::calculateLineTotals($set, $get);
     }
 
-    private static function afterProductQtyUpdated(Set $set, Get $get): void
+    /**
+     * Only a price that still is the automatic one for the old quantity follows the new quantity (price list tiers);
+     * a price typed by the user stays.
+     */
+    private static function afterProductQtyUpdated(Set $set, Get $get, mixed $oldQuantity): void
     {
         if (! $get('product_id')) {
             return;
@@ -1114,7 +1118,7 @@ class QuotationForm
 
         if (static::linePricedPerTon($get) && filled($get('price_per_ton'))) {
             $set('price_unit', static::pricePerTonToUnitPrice($get('price_per_ton'), $get('product_uom_id')));
-        } else {
+        } elseif (round((float) $get('price_unit'), 4) === round(static::calculateUnitPrice($get, $oldQuantity), 2)) {
             $set('price_unit', round(static::calculateUnitPrice($get), 2));
         }
 
@@ -1385,7 +1389,7 @@ class QuotationForm
         return $fromUom->computeQuantity((float) ($quantity ?? 0), $toUom, false);
     }
 
-    private static function calculateUnitPrice($get)
+    private static function calculateUnitPrice($get, mixed $quantity = null)
     {
         $product = Product::withTrashed()->find($get('product_id'));
 
@@ -1397,7 +1401,7 @@ class QuotationForm
             $product,
             static::resolvePriceList($get('../../price_list_id')),
             filled($get('product_uom_id')) ? (int) $get('product_uom_id') : null,
-            floatval($get('product_qty') ?? 1),
+            floatval($quantity ?? $get('product_qty') ?? 1),
             filled($get('../../currency_id')) ? (int) $get('../../currency_id') : null,
             filled($get('../../company_id')) ? (int) $get('../../company_id') : current_company_id(),
         );

@@ -6,6 +6,7 @@ use Livewire\Livewire;
 use Webkul\Account\Models\PaymentTerm;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
+use Webkul\Product\Enums\PriceRuleType;
 use Webkul\Product\Models\PriceList;
 use Webkul\Product\Settings\ProductSettings;
 use Webkul\Sale\Enums\OrderState;
@@ -328,4 +329,59 @@ it('hides the currency rate when the quotation is in the company currency', func
 
     Livewire::test(ViewQuotation::class, ['record' => quotationRecord()->id])
         ->assertDontSee('Currency Rate');
+});
+
+it('keeps a typed price when the quantity changes', function (OrderState $state) {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'update_sale_quotation']);
+
+    $order = SaleHelper::order(['state' => $state, 'payment_term_id' => PaymentTerm::query()->value('id')]);
+    $line = SaleHelper::line($order, SaleHelper::product(['price' => 0]), qty: 50, priceUnit: 0);
+
+    $page = Livewire::test(EditQuotation::class, ['record' => $order->id]);
+
+    $path = 'data.products.record-'.$line->id;
+
+    $page->set("$path.price_unit", 1000)
+        ->set("$path.product_qty", 70)
+        ->assertSet("$path.price_unit", 1000)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $line->refresh()->price_unit)->toBe(1000.0)
+        ->and((float) $line->product_qty)->toBe(70.0)
+        ->and((float) $line->price_subtotal)->toBe(70000.0);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.product_qty", 80)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $line->refresh()->price_unit)->toBe(1000.0);
+})->with(['draft' => OrderState::DRAFT, 'confirmed' => OrderState::SALE]);
+
+it('still follows the price list quantity breaks while the price is untouched', function () {
+    $settings = app(ProductSettings::class);
+    $settings->enable_price_lists = true;
+    $settings->save();
+
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'update_sale_quotation']);
+
+    $priceList = PriceList::factory()->create(['currency_id' => SaleHelper::currency()->id]);
+    $priceList->items()->create(['type' => PriceRuleType::FIXED, 'fixed_price' => 70, 'min_quantity' => 10]);
+
+    $order = SaleHelper::order(['price_list_id' => $priceList->id]);
+    $line = SaleHelper::line($order, SaleHelper::product(['price' => 100]), qty: 2, priceUnit: 100);
+
+    $path = 'data.products.record-'.$line->id;
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.product_qty", 10)
+        ->assertSet("$path.price_unit", 70)
+        ->set("$path.product_qty", 5)
+        ->assertSet("$path.price_unit", 100)
+        ->set("$path.price_unit", 95)
+        ->set("$path.product_qty", 20)
+        ->assertSet("$path.price_unit", 95)
+        ->set("$path.product_id", SaleHelper::product(['price' => 40])->id)
+        ->assertSet("$path.price_unit", 70);
 });

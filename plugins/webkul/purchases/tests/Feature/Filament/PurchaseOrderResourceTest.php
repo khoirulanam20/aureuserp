@@ -538,3 +538,62 @@ it('does not ask a price for sections and down payments', function (array $attri
     'section'      => [['display_type' => 'line_section']],
     'down payment' => [['is_downpayment' => true]],
 ]);
+
+it('keeps a typed price when the quantity changes', function (OrderState $state) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = PurchaseHelper::order([
+        'state'             => $state,
+        'user_id'           => $user->id,
+        'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+    ]);
+    $line = PurchaseHelper::line($order, PurchaseHelper::product(['cost' => 5000]), qty: 50, priceUnit: 5000);
+
+    $path = 'data.products.record-'.$line->id;
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.price_unit", 1234)
+        ->set("$path.product_qty", 70)
+        ->assertSet("$path.price_unit", 1234)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $line->refresh()->price_unit)->toBe(1234.0)
+        ->and((float) $line->product_qty)->toBe(70.0)
+        ->and((float) $line->price_subtotal)->toBe(86380.0);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.product_qty", 80)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $line->refresh()->price_unit)->toBe(1234.0);
+})->with(['draft' => OrderState::DRAFT, 'confirmed' => OrderState::PURCHASE]);
+
+it('still follows the vendor quantity breaks while the price is untouched', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $product = PurchaseHelper::product(['cost' => 100]);
+    $order = PurchaseHelper::order(['user_id' => $user->id, 'operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+
+    ProductSupplier::create([
+        'product_id'  => $product->id,
+        'partner_id'  => $order->partner_id,
+        'price'       => 80,
+        'min_qty'     => 10,
+        'delay'       => 1,
+        'currency_id' => $order->currency_id,
+        'uom_id'      => $product->uom_id,
+    ]);
+
+    $path = 'data.products.record-'.PurchaseHelper::line($order, $product, qty: 2, priceUnit: 100)->id;
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->set("$path.product_qty", 10)
+        ->assertSet("$path.price_unit", 80)
+        ->set("$path.price_unit", 75)
+        ->set("$path.product_qty", 5)
+        ->assertSet("$path.price_unit", 75)
+        ->set("$path.product_id", PurchaseHelper::product(['cost' => 40])->id)
+        ->assertSet("$path.price_unit", 40);
+});
