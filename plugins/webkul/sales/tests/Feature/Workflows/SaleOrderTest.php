@@ -1,11 +1,14 @@
 <?php
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use Webkul\Account\Enums\AmountType;
 use Webkul\Account\Enums\TaxIncludeOverride;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 use Webkul\Sale\Enums\InvoiceStatus;
+use Webkul\Sale\Enums\OrderDisplayType;
+use Webkul\Sale\Enums\OrderState;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../Helpers/SaleHelper.php';
@@ -188,4 +191,34 @@ it('reports no invoice status while the order is still a draft', function () {
     SaleHelper::compute($order);
 
     expect($order->refresh()->invoice_status)->toBe(InvoiceStatus::NO);
+});
+
+it('refuses to confirm when one of several lines has no quantity', function () {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 2, priceUnit: 100);
+    SaleHelper::line($order, SaleHelper::product(['name' => 'Briket']), qty: 0, priceUnit: 100);
+
+    expect(fn () => SaleHelper::confirm($order->refresh()))->toThrow(ValidationException::class, 'Briket');
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+});
+
+it('does not ask a quantity for sections and down payments', function (array $attributes) {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 2, priceUnit: 100);
+    SaleHelper::line($order, $this->product, qty: 0, priceUnit: 0)->forceFill($attributes)->saveQuietly();
+
+    SaleHelper::confirm($order->refresh());
+
+    expect($order->refresh()->state)->toBe(OrderState::SALE);
+})->with([
+    'section'      => [['display_type' => OrderDisplayType::SECTION->value]],
+    'down payment' => [['is_downpayment' => true]],
+]);
+
+it('does not count a section as a product', function () {
+    $order = SaleHelper::order();
+    SaleHelper::line($order, $this->product, qty: 0, priceUnit: 0)->forceFill(['display_type' => OrderDisplayType::SECTION->value])->saveQuietly();
+
+    expect(fn () => SaleHelper::confirm($order->refresh()))->toThrow(ValidationException::class, 'Add at least one product');
 });

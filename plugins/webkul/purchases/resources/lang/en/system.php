@@ -6,6 +6,8 @@ return [
     ],
 
     'order' => [
-        'unpriced-lines' => 'Fill in and save a price before confirming. No price on: :products',
+        'unpriced-lines'     => 'Fill in and save a price before confirming. No price on: :products',
+        'no-products'        => 'Add at least one product before confirming.',
+        'invalid-quantities' => 'Fill in and save a quantity above 0 before confirming. No valid quantity on: :products',
     ],
 ];

@@ -18,6 +18,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Webkul\Account\Enums\TypeTaxUse;
@@ -520,6 +521,7 @@ class OrderForm
                     ->default(1)
                     ->numeric()
                     ->maxValue(99999999999)
+                    ->rule('gt:0', fn (?Model $record): bool => ! $record?->display_type && ! $record?->is_downpayment)
                     ->live(onBlur: true)
                     ->rule(function (Get $get): \Closure {
                         return function (string $attribute, $value, \Closure $fail) use ($get): void {

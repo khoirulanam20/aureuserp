@@ -317,3 +317,26 @@ it('prices an order line from the price list when no unit price is sent', functi
 
     expect((float) OrderLine::query()->where('order_id', $response->json('data.id'))->value('price_unit'))->toBe(77.0);
 });
+
+it('rejects an order line without a quantity above zero', function (float $quantity) {
+    actingAsSalesOrderApiUser(['create_sale_order']);
+
+    $payload = salesOrderPayload(lineCount: 1);
+    $payload['lines'][0]['product_qty'] = $quantity;
+
+    $this->postJson(salesOrderRoute('store'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lines.0.product_qty']);
+})->with(['zero' => 0, 'negative' => -5]);
+
+it('rejects confirming an order without products', function () {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::DRAFT]);
+
+    $this->postJson(salesOrderRoute('confirm', $order->id))
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'Add at least one product before confirming.');
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+});

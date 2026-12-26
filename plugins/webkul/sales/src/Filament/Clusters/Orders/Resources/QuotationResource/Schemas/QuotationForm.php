@@ -20,6 +20,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema as DBSchema;
@@ -523,6 +524,7 @@ class QuotationForm
                     ->default(1)
                     ->numeric()
                     ->maxValue(99999999999)
+                    ->rule('gt:0', fn (?Model $record): bool => ! $record?->display_type && ! $record?->is_downpayment)
                     ->live(onBlur: true)
                     ->suffix(function ($record, Get $get): mixed {
                         if (! Package::isPluginInstalled('inventories')) {

@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -385,3 +386,72 @@ it('still follows the price list quantity breaks while the price is untouched', 
         ->set("$path.product_id", SaleHelper::product(['price' => 40])->id)
         ->assertSet("$path.price_unit", 70);
 });
+
+it('refuses to save a quotation line without a quantity above zero', function (float $quantity) {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'create_sale_quotation']);
+
+    $partner = SaleHelper::partner();
+
+    $test = Livewire::test(CreateQuotation::class)
+        ->fillForm([
+            'partner_id'      => $partner->id,
+            'date_order'      => now(),
+            'validity_date'   => now()->addDays(30),
+            'payment_term_id' => PaymentTerm::query()->value('id'),
+            'products'        => [['product_id' => SaleHelper::product()->id, 'product_uom_id' => SaleHelper::unitsUom()->id, 'product_qty' => $quantity, 'price_unit' => 100]],
+        ]);
+
+    $key = array_key_first($test->get('data.products'));
+
+    $test->call('create')->assertHasFormErrors(["products.$key.product_qty"]);
+
+    expect(Order::query()->where('partner_id', $partner->id)->exists())->toBeFalse();
+})->with(['zero' => 0, 'negative' => -5]);
+
+it('refuses to change the quantity of a saved line to zero or less', function (OrderState $state, float $quantity) {
+    $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);
+
+    $quotation = quotationRecord($user->id, $state);
+    $quotation->update(['payment_term_id' => PaymentTerm::query()->value('id')]);
+
+    $test = Livewire::test(EditQuotation::class, ['record' => $quotation->id]);
+
+    $key = array_key_first($test->get('data.products'));
+
+    $test->set("data.products.$key.product_qty", $quantity)
+        ->call('save')
+        ->assertHasFormErrors(["products.$key.product_qty"]);
+
+    expect((float) $quotation->lines()->sole()->product_qty)->toBe(2.0);
+})->with([
+    'draft, zero'         => [OrderState::DRAFT, 0],
+    'draft, negative'     => [OrderState::DRAFT, -5],
+    'confirmed, zero'     => [OrderState::SALE, 0],
+    'confirmed, negative' => [OrderState::SALE, -5],
+]);
+
+it('refuses to confirm a quotation without a valid quantity', function (?float $quantity, string $message) {
+    $user = FilamentHelper::actingAs(['view_any_sale_quotation', 'update_sale_quotation']);
+
+    $quotation = SaleHelper::order(['user_id' => $user->id]);
+
+    if ($quantity !== null) {
+        SaleHelper::line($quotation, SaleHelper::product(['name' => 'Briket']), qty: $quantity, priceUnit: 100);
+    }
+
+    Livewire::test(EditQuotation::class, ['record' => $quotation->id])
+        ->callAction(ConfirmAction::class)
+        ->assertNotified(
+            Notification::make()
+                ->danger()
+                ->title(__('sales::filament/clusters/orders/resources/quotation/actions/confirm.notification.error.title'))
+                ->body($message)
+        );
+
+    expect($quotation->refresh()->state)->toBe(OrderState::DRAFT)
+        ->and($quotation->operations()->count())->toBe(0);
+})->with([
+    'no products' => [null, 'Add at least one product before confirming.'],
+    'zero'        => [0, 'Fill in and save a quantity above 0 before confirming. No valid quantity on: Briket'],
+    'negative'    => [-5, 'Fill in and save a quantity above 0 before confirming. No valid quantity on: Briket'],
+]);

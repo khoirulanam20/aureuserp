@@ -48,7 +48,7 @@ class OrderRequest extends FormRequest
             'lines'                         => [...$requiredRule, 'array', 'min:1'],
             'lines.*.id'                    => ['nullable', 'integer', 'exists:sales_order_lines,id'],
             'lines.*.product_id'            => ['required', 'integer', 'exists:products_products,id'],
-            'lines.*.product_qty'           => ['required', 'numeric', 'min:0', 'max:99999999999'],
+            'lines.*.product_qty'           => ['required', 'numeric', 'gt:0', 'max:99999999999'],
             'lines.*.qty_delivered'         => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
             'lines.*.product_packaging_qty' => ['nullable', 'numeric', 'min:0', 'max:99999999999'],
             'lines.*.price_unit'            => ['required_without:price_list_id', 'numeric', 'min:0', 'max:99999999999'],

@@ -597,3 +597,62 @@ it('still follows the vendor quantity breaks while the price is untouched', func
         ->set("$path.product_id", PurchaseHelper::product(['cost' => 40])->id)
         ->assertSet("$path.price_unit", 40);
 });
+
+it('refuses to save an order line without a quantity above zero', function (float $quantity) {
+    FilamentHelper::actingAs(['view_any_purchase_purchase::order', 'create_purchase_purchase::order']);
+
+    $partner = PurchaseHelper::partner();
+
+    $test = Livewire::test(CreatePurchaseOrder::class)
+        ->fillForm([
+            'partner_id'        => $partner->id,
+            'ordered_at'        => now(),
+            'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+            'products'          => [['product_id' => PurchaseHelper::product()->id, 'uom_id' => PurchaseHelper::unitsUom()->id, 'planned_at' => now(), 'product_qty' => $quantity, 'price_unit' => 100]],
+        ]);
+
+    $key = array_key_first($test->get('data.products'));
+
+    $test->call('create')->assertHasFormErrors(["products.$key.product_qty"]);
+
+    expect(Order::query()->where('partner_id', $partner->id)->exists())->toBeFalse();
+})->with(['zero' => 0, 'negative' => -5]);
+
+it('refuses to change the quantity of a saved order line to zero or less', function (OrderState $state, float $quantity) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, [['Hasil Giling', 9000, 0]], ['state' => $state]);
+
+    $test = Livewire::test(EditQuotation::class, ['record' => $order->id]);
+
+    $key = array_key_first($test->get('data.products'));
+
+    $test->set("data.products.$key.product_qty", $quantity)
+        ->call('save')
+        ->assertHasFormErrors(["products.$key.product_qty"]);
+
+    expect((float) $order->lines()->sole()->product_qty)->toBe(10.0);
+})->with([
+    'draft, zero'         => [OrderState::DRAFT, 0],
+    'draft, negative'     => [OrderState::DRAFT, -5],
+    'confirmed, zero'     => [OrderState::PURCHASE, 0],
+    'confirmed, negative' => [OrderState::PURCHASE, -5],
+]);
+
+it('refuses to confirm an order without a valid quantity', function (?float $quantity, string $message) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, $quantity === null ? [] : [['Hasil Giling', 9000, 0]]);
+    $order->lines()->update(['product_qty' => $quantity ?? 0]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->callAction(ConfirmAction::class)
+        ->assertNotified(Notification::make()->danger()->body($message));
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT)
+        ->and($order->operations()->count())->toBe(0);
+})->with([
+    'no products' => [null, 'Add at least one product before confirming.'],
+    'zero'        => [0, 'Fill in and save a quantity above 0 before confirming. No valid quantity on: Hasil Giling'],
+    'negative'    => [-5, 'Fill in and save a quantity above 0 before confirming. No valid quantity on: Hasil Giling'],
+]);

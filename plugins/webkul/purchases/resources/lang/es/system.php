@@ -6,6 +6,8 @@ return [
     ],
 
     'order' => [
-        'unpriced-lines' => 'Indique y guarde un precio antes de confirmar. Sin precio: :products',
+        'unpriced-lines'     => 'Indique y guarde un precio antes de confirmar. Sin precio: :products',
+        'no-products'        => 'Agregue al menos un producto antes de confirmar.',
+        'invalid-quantities' => 'Indique y guarde una cantidad mayor que 0 antes de confirmar. Sin cantidad válida: :products',
     ],
 ];

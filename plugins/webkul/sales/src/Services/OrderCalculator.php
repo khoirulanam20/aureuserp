@@ -63,9 +63,9 @@ class OrderCalculator
 
         $line->technical_price_unit = $line->price_unit;
 
-        $line->price_reduce_taxexcl = $line->product_uom_qty ? round($line->price_subtotal / $line->product_uom_qty, 4) : 0.0;
+        $line->price_reduce_taxexcl = (float) $line->product_uom_qty ? round($line->price_subtotal / $line->product_uom_qty, 4) : 0.0;
 
-        $line->price_reduce_taxinc = $line->product_uom_qty ? round($line->price_total / $line->product_uom_qty, 4) : 0.0;
+        $line->price_reduce_taxinc = (float) $line->product_uom_qty ? round($line->price_total / $line->product_uom_qty, 4) : 0.0;
 
         $line->state = $line->order->state;
 

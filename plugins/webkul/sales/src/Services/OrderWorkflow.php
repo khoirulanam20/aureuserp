@@ -2,6 +2,7 @@
 
 namespace Webkul\Sale\Services;
 
+use Illuminate\Validation\ValidationException;
 use Webkul\Sale\Enums\InvoiceStatus;
 use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Events\OrderCanceled;
@@ -10,6 +11,7 @@ use Webkul\Sale\Events\OrderDrafted;
 use Webkul\Sale\Events\OrderLocked;
 use Webkul\Sale\Events\OrderUnlocked;
 use Webkul\Sale\Models\Order;
+use Webkul\Sale\Models\OrderLine;
 use Webkul\Sale\Settings\QuotationAndOrderSettings;
 
 class OrderWorkflow
@@ -42,6 +44,8 @@ class OrderWorkflow
 
     public function confirm(Order $record): Order
     {
+        $this->assertHasQuantities($record);
+
         $record->update([
             'state'          => OrderState::SALE,
             'invoice_status' => InvoiceStatus::TO_INVOICE,
@@ -56,6 +60,36 @@ class OrderWorkflow
         OrderConfirmed::dispatch($record);
 
         return $record;
+    }
+
+    /**
+     * An order needs at least one product, and every product a quantity above zero: a negative one would move goods the wrong way.
+     */
+    protected function assertHasQuantities(Order $record): void
+    {
+        $lines = $record->lines()
+            ->with('product')
+            ->get()
+            ->filter(fn (OrderLine $line) => ! $line->display_type && ! $line->is_downpayment);
+
+        if ($lines->isEmpty()) {
+            throw ValidationException::withMessages(['lines' => __('sales::system.order.no-products')]);
+        }
+
+        $withoutQuantity = $lines->filter(fn (OrderLine $line) => (float) $line->product_qty <= 0);
+
+        if ($withoutQuantity->isEmpty()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'lines' => __('sales::system.order.invalid-quantities', [
+                'products' => $withoutQuantity
+                    ->map(fn (OrderLine $line) => $line->product?->name ?? $line->name)
+                    ->unique()
+                    ->implode(', '),
+            ]),
+        ]);
     }
 
     public function backToQuotation(Order $record): Order
