@@ -95,6 +95,8 @@ class DoneAction extends Action
 
         $record->refresh();
 
+        $record->assertOutputWithinInput();
+
         $record->assertComponentsInStock();
     }
 

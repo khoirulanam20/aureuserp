@@ -726,12 +726,7 @@ class WorkOrder extends Model implements Sortable
                     ? $this->manufacturingOrder->quantity
                     : $this->manufacturingOrder->quantity_producing;
 
-                $newQty = float_round(
-                    $qtyAvailable * $move->unit_factor,
-                    precisionRounding: $move->uom->rounding
-                );
-
-                $move->distributeQuantityAcrossLines($newQty);
+                $move->distributeQuantityAcrossLines($move->quantityForOutput((float) $qtyAvailable));
             }
         }
 

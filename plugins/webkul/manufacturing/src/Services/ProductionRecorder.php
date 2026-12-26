@@ -64,6 +64,9 @@ class ProductionRecorder
         InventoryFacade::cancelMoves(Move::whereIn('id', $toCancel->all())->get());
     }
 
+    /**
+     * An output above the plan adds a line to the move, so the lines are loaded again before they get the lot.
+     */
     protected function stampProducedQuantity(Order $order): void
     {
         $outputMoves = $order->finishedMoves->filter(
@@ -81,7 +84,7 @@ class ProductionRecorder
             $move->update(['quantity' => $producedQuantity]);
 
             if ($order->producing_lot_id) {
-                $move->lines->each->update(['lot_id' => $order->producing_lot_id]);
+                $move->load('lines')->lines->each->update(['lot_id' => $order->producing_lot_id]);
             }
         }
 
@@ -104,7 +107,7 @@ class ProductionRecorder
             ->each(function (Move $move) use ($order): void {
                 $lotId = $order->lotNamedFor($order->producingLot->name, $move->product_id)->id;
 
-                $move->lines->each->update(['lot_id' => $lotId]);
+                $move->load('lines')->lines->each->update(['lot_id' => $lotId]);
             });
     }
 

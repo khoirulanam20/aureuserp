@@ -162,6 +162,8 @@ class OrderWorkflow
         DB::transaction(function () use ($order): void {
             $order->workOrders->each->finish();
 
+            $order->assertOutputWithinInput();
+
             $order->assertComponentsInStock();
 
             app(ProductionRecorder::class)->record($order, cancelBackorder: true);

@@ -9,6 +9,7 @@ use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Webkul\Chatter\Filament\Actions\ChatterAction;
+use Webkul\Manufacturing\Enums\ManufacturingOrderState;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\CancelAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\CheckAvailabilityAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\ConfirmAction;
@@ -86,6 +87,10 @@ class EditManufacturingOrder extends EditRecord
             ->whereKey($typedQuantities->keys())
             ->get()
             ->each(fn (Move $move) => $move->update(['quantity' => $typedQuantities[$move->id]]));
+
+        if (! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL], true)) {
+            $record->assertOutputWithinInput();
+        }
 
         $this->typedComponentIds = [];
 

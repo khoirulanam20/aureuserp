@@ -75,3 +75,20 @@ it('completes an order whose components are in stock', function () {
     expect($this->order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
         ->and(InventoryHelper::onHand($this->component, $this->stock))->toBe(0.0);
 });
+
+it('refuses more output than the components of an actual-quantity order', function () {
+    $this->order->billOfMaterial->update(['uses_actual_quantity' => true]);
+
+    InventoryHelper::stockUp($this->component, $this->stock, 100);
+
+    ManufacturingHelper::confirm($this->order);
+
+    $page = Livewire::test(ManufacturingOrder::class, ['order' => $this->order->refresh()])
+        ->set('quantityProducing', 60)
+        ->call('executeAction', 'done')
+        ->assertSet('noticeColor', 'danger');
+
+    expect($page->get('notice'))->toBe('Output (60) cannot exceed the components consumed (50).')
+        ->and($this->order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
+        ->and((float) $this->order->quantity_producing)->toBe(0.0);
+});
