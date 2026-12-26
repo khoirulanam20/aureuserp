@@ -14,6 +14,7 @@ use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Facades\SaleOrder;
 use Webkul\Sale\Models\Order;
 use Webkul\Sale\Models\OrderLine;
+use Webkul\Sale\Settings\InvoiceSettings;
 use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
@@ -303,3 +304,22 @@ it('cancels the draft invoice together with the order', function () {
         ->and($order->refresh()->state)->toBe(OrderState::CANCEL)
         ->and($order->invoice_status)->toBe(InvoiceStatus::NO);
 });
+
+it('follows the global invoice policy for a product without its own', function (InvoicePolicy $policy, ?InvoicePolicy $own, float $toInvoice) {
+    settings(InvoiceSettings::class)->fill(['invoice_policy' => $policy])->save();
+
+    $order = SaleHelper::order();
+    $line = SaleHelper::line($order, SaleHelper::product(['invoice_policy' => $own?->value]), qty: 5, priceUnit: 100);
+    SaleHelper::confirm($order);
+
+    expect((float) $line->refresh()->qty_to_invoice)->toBe($toInvoice)
+        ->and((float) $line->untaxed_amount_to_invoice)->toBe($toInvoice * 100);
+
+    if ($toInvoice === 0.0) {
+        expect(fn () => SaleHelper::createInvoice($order))->toThrow(Exception::class);
+    }
+})->with([
+    'delivered'                       => [InvoicePolicy::DELIVERY, null, 0.0],
+    'ordered'                         => [InvoicePolicy::ORDER, null, 5.0],
+    'the policy of the product wins'  => [InvoicePolicy::DELIVERY, InvoicePolicy::ORDER, 5.0],
+]);

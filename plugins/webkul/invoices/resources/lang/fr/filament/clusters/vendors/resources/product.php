@@ -25,6 +25,7 @@ return [
                 'title'            => 'Politique de facturation',
                 'ordered-policy'   => 'Vous pouvez facturer les biens avant qu\'ils ne soient livrés.',
                 'delivered-policy' => 'Facturer après livraison, sur la base des quantités livrées, et non commandées.',
+                'global-policy'    => 'Suivre le paramètre global de facturation',
             ],
 
             'images' => [

@@ -167,7 +167,7 @@ class AccountProductSchema
                     ->label(__('invoices::filament/clusters/vendors/resources/product.form.sections.invoice-policy.title'))
                     ->options(InvoicePolicy::class)
                     ->live()
-                    ->default(InvoicePolicy::ORDER->value)
+                    ->placeholder(__('invoices::filament/clusters/vendors/resources/product.form.sections.invoice-policy.global-policy'))
                     ->helperText(function (Get $get) {
                         return match ($get('invoice_policy')) {
                             InvoicePolicy::ORDER    => __('invoices::filament/clusters/vendors/resources/product.form.sections.invoice-policy.ordered-policy'),

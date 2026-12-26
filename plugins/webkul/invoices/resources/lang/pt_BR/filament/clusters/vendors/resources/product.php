@@ -25,6 +25,7 @@ return [
                 'title'            => 'Política de faturamento',
                 'ordered-policy'   => 'Você pode faturar produtos antes que sejam entregues.',
                 'delivered-policy' => 'Faturar após a entrega, com base nas quantidades entregues, não nas pedidas.',
+                'global-policy'    => 'Seguir a configuração global de faturamento',
             ],
 
             'images' => [

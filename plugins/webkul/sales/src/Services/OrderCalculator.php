@@ -296,7 +296,7 @@ class OrderCalculator
             return $line;
         }
 
-        $quantity = $line->product->invoice_policy === InvoicePolicy::DELIVERY->value
+        $quantity = $this->invoicePolicyFor($line) === InvoicePolicy::DELIVERY->value
             ? $line->qty_delivered
             : $line->product_qty;
 
