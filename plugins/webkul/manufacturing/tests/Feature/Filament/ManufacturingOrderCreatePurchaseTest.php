@@ -12,6 +12,7 @@ use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 use Webkul\Purchase\Enums\OrderState;
 use Webkul\Purchase\Models\Order as PurchaseOrder;
+use Webkul\Purchase\Models\ProductSupplier;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -214,4 +215,29 @@ it('shares one purchase between two components using the same product', function
         ->assertSeeHtml('qty=3&amp;')
         ->assertDontSeeHtml('qty=10&amp;')
         ->assertDontSeeHtml('qty=5&amp;');
+});
+
+it('offers Create Purchase for a component with a bill of material only when it has a vendor', function () {
+    $order = confirmedOrderWithStock($this, 4);
+
+    $bom = ManufacturingHelper::bom($this->component, [[ManufacturingHelper::product(), 1]]);
+
+    componentsTab($order)->assertDontSee('Create Purchase')->assertSee('Not fully reserved');
+
+    ProductSupplier::create([
+        'product_id'  => $this->component->id,
+        'partner_id'  => PurchaseHelper::partner()->id,
+        'price'       => 25,
+        'min_qty'     => 0,
+        'delay'       => 3,
+        'currency_id' => PurchaseHelper::currency()->id,
+        'uom_id'      => $this->component->uom_id,
+    ]);
+
+    componentsTab($order)->assertSee('Create Purchase');
+
+    ProductSupplier::query()->where('product_id', $this->component->id)->delete();
+    $bom->delete();
+
+    componentsTab($order)->assertSee('Create Purchase');
 });

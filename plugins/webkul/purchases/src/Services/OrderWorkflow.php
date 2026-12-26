@@ -5,6 +5,7 @@ namespace Webkul\Purchase\Services;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Webkul\Account\Models\Partner;
 use Webkul\Purchase\Enums as PurchaseEnums;
 use Webkul\Purchase\Events\OrderCanceled;
@@ -14,6 +15,7 @@ use Webkul\Purchase\Events\OrderLocked;
 use Webkul\Purchase\Events\OrderUnlocked;
 use Webkul\Purchase\Mail\VendorPurchaseOrderMail;
 use Webkul\Purchase\Models\Order;
+use Webkul\Purchase\Models\OrderLine;
 use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Security\Enums\PermissionType;
 
@@ -86,6 +88,8 @@ class OrderWorkflow
 
     public function confirm(Order $record): Order
     {
+        $this->assertLinesArePriced($record);
+
         $settings = settings(OrderSettings::class);
 
         $needsApproval = $settings->enable_order_approval
@@ -98,6 +102,33 @@ class OrderWorkflow
         $record->update(['state' => PurchaseEnums\OrderState::TO_APPROVE]);
 
         return $this->calculator->recompute($record);
+    }
+
+    /**
+     * A line that costs nothing, by its price or a full discount, is a missing price: goods would enter stock without value.
+     */
+    protected function assertLinesArePriced(Order $record): void
+    {
+        $unpriced = $record->lines()
+            ->with('product')
+            ->get()
+            ->filter(fn (OrderLine $line) => ! $line->display_type
+                && ! $line->is_downpayment
+                && (float) $line->product_qty > 0
+                && ((float) $line->price_unit <= 0 || (float) $line->discount >= 100));
+
+        if ($unpriced->isEmpty()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'lines' => __('purchases::system.order.unpriced-lines', [
+                'products' => $unpriced
+                    ->map(fn (OrderLine $line) => $line->product?->name ?? $line->name)
+                    ->unique()
+                    ->implode(', '),
+            ]),
+        ]);
     }
 
     protected function approve(Order $record, OrderSettings $settings): Order

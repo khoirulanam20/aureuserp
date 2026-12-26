@@ -1179,7 +1179,7 @@ class ManufacturingOrderForm
     {
         $purchase = static::componentPurchase($order, $moveId);
 
-        if (! $purchase || $purchase['to_buy'] <= 0) {
+        if (! $purchase || $purchase['to_buy'] <= 0 || static::isMadeInHouse($purchase['move'], $order->company_id)) {
             return null;
         }
 
@@ -1188,6 +1188,19 @@ class ManufacturingOrderForm
             'qty'        => $purchase['to_buy'],
             'origin'     => $order->name,
         ]);
+    }
+
+    /**
+     * A component with its own bill of material and no vendor is manufactured, not bought.
+     */
+    private static function isMadeInHouse(Move $move, ?int $companyId): bool
+    {
+        $hasBillOfMaterial = BillOfMaterial::query()
+            ->whereIn('product_id', array_filter([$move->product_id, $move->product->parent_id]))
+            ->where(fn (Builder $query) => $query->whereNull('company_id')->orWhere('company_id', $companyId))
+            ->exists();
+
+        return $hasBillOfMaterial && ! $move->product->sellers()->exists();
     }
 
     private static function openPurchaseUrl(?Order $order, mixed $moveId): ?string

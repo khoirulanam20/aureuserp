@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -464,4 +465,76 @@ it('names the confirm button and its notification after what happens to the orde
     'purchaser sends a draft for approval' => [OrderState::DRAFT, false, 'Confirm Order', 'Order sent for approval', OrderState::TO_APPROVE],
     'approver approves a waiting order'    => [OrderState::TO_APPROVE, true, 'Approve', 'Order approved', OrderState::PURCHASE],
     'approver confirms a draft'            => [OrderState::DRAFT, true, 'Confirm Order', 'Order confirmed', OrderState::PURCHASE],
+]);
+
+function draftToConfirm(User $user, array $lines, array $overrides = []): Order
+{
+    $order = PurchaseHelper::order(array_merge([
+        'user_id'           => $user->id,
+        'operation_type_id' => InventoryHelper::warehouse()->in_type_id,
+    ], $overrides));
+
+    foreach ($lines as [$name, $price, $discount]) {
+        PurchaseHelper::line($order, PurchaseHelper::product(['name' => $name]), qty: 10, priceUnit: $price, discount: $discount);
+    }
+
+    return PurchaseHelper::compute($order);
+}
+
+it('refuses to confirm an order with a line that costs nothing', function (array $lines) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, $lines);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->callAction(ConfirmAction::class)
+        ->assertNotified(
+            Notification::make()->danger()->body('Fill in and save a price before confirming. No price on: Hasil Giling')
+        );
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT)
+        ->and($order->operations()->count())->toBe(0);
+})->with([
+    'no price'             => [[['Hasil Giling', 0, 0]]],
+    'next to a price'      => [[['Arang', 10500, 0], ['Hasil Giling', 0, 0]]],
+    'fully discounted'     => [[['Hasil Giling', 10500, 100]]],
+]);
+
+it('confirms the order once the price is filled in', function () {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, [['Hasil Giling', 0, 0]]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+
+    $order->lines()->sole()->update(['price_unit' => 9000]);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::PURCHASE);
+});
+
+it('refuses to approve an order with a line that costs nothing', function () {
+    $user = purchaserWithApprovalOn();
+    $user->forceFill(['resource_permission' => PermissionType::GLOBAL])->saveQuietly();
+
+    $order = draftToConfirm($user, [['Hasil Giling', 0, 0]], ['state' => OrderState::TO_APPROVE]);
+
+    Livewire::test(ViewPurchaseOrder::class, ['record' => $order->id])->callAction(ConfirmAction::class);
+
+    expect($order->refresh()->state)->toBe(OrderState::TO_APPROVE);
+});
+
+it('does not ask a price for sections and down payments', function (array $attributes) {
+    $user = FilamentHelper::actingAs(['view_any_purchase_quotation', 'view_purchase_quotation', 'update_purchase_quotation']);
+
+    $order = draftToConfirm($user, [['Arang', 10500, 0], ['Catatan', 0, 0]]);
+    $order->lines()->where('price_unit', 0)->sole()->update($attributes);
+
+    expect(PurchaseHelper::confirm($order)->state)->toBe(OrderState::PURCHASE);
+})->with([
+    'section'      => [['display_type' => 'line_section']],
+    'down payment' => [['is_downpayment' => true]],
 ]);

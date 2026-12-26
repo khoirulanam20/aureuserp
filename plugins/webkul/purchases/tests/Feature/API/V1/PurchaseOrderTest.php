@@ -282,6 +282,20 @@ it('confirms a sent purchase order', function () {
         ->assertJsonPath('message', 'Purchase order confirmed successfully.');
 });
 
+it('rejects confirming a purchase order with a line that has no price', function () {
+    actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
+
+    $order = Order::factory()->draft()->create();
+
+    OrderLine::factory()->create(['order_id' => $order->id, 'product_qty' => 10, 'price_unit' => 0]);
+
+    $this->postJson(route('admin.api.v1.purchases.purchase-orders.confirm', ['id' => $order->id]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lines']);
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+});
+
 it('rejects confirming a purchase order that is already confirmed', function () {
     actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
 
