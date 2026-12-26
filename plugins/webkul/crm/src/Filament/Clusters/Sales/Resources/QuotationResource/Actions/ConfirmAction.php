@@ -29,6 +29,10 @@ class ConfirmAction extends BaseConfirmAction
                 return;
             }
 
+            if ($this->redirectWhenAwaitingApproval($record, $livewire)) {
+                return;
+            }
+
             $livewire->redirect($livewire::getResource()::getUrl('edit', ['record' => $record]), navigate: FilamentView::hasSpaMode());
 
             Notification::make()

@@ -27,8 +27,10 @@ use Webkul\Sale\Database\Factories\OrderFactory;
 use Webkul\Sale\Enums\InvoiceStatus;
 use Webkul\Sale\Enums\OrderDeliveryStatus;
 use Webkul\Sale\Enums\OrderState;
+use Webkul\Sale\Facades\SaleOrder as SaleOrderFacade;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\OrderResource;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
+use Webkul\Sale\Settings\QuotationAndOrderSettings;
 use Webkul\Security\Models\User;
 use Webkul\Security\Traits\HasOwnershipScope;
 use Webkul\Support\Models\Company;
@@ -39,12 +41,13 @@ use Webkul\Support\Models\UTMSource;
 use Webkul\Support\Services\SequenceService;
 use Webkul\Support\Traits\BelongsToCompany;
 use Webkul\Support\Traits\ChecksCompanyConsistency;
+use Webkul\Support\Traits\HasApprovalSteps;
 
 class Order extends Model
 {
     use BelongsToCompany;
     use ChecksCompanyConsistency;
-    use HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope, SoftDeletes;
+    use HasApprovalSteps, HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope, SoftDeletes;
 
     public const ACTIVITY_PLAN_PLUGIN = 'sales';
 
@@ -402,6 +405,36 @@ class Order extends Model
         }
 
         $this->warehouse_id ??= Warehouse::where('company_id', $this->company_id)->first()?->id;
+    }
+
+    protected function isApprovalEnabled(): bool
+    {
+        return settings(QuotationAndOrderSettings::class)->enable_order_approval;
+    }
+
+    protected function approvalLevels(): array
+    {
+        return settings(QuotationAndOrderSettings::class)->approval_levels;
+    }
+
+    protected function approvalAmount(): float
+    {
+        return (float) $this->amount_total / ((float) $this->currency_rate ?: 1.0);
+    }
+
+    protected function isInApprovalState(): bool
+    {
+        return $this->state === OrderState::TO_APPROVE;
+    }
+
+    protected function confirmAfterApproval(): void
+    {
+        SaleOrderFacade::confirmApprovedSaleOrder($this);
+    }
+
+    protected function returnToDraftAfterRejection(): void
+    {
+        SaleOrderFacade::backToQuotation($this);
     }
 
     protected static function newFactory(): OrderFactory

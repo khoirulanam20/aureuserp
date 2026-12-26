@@ -16,6 +16,8 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\StartAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\UnplanAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\WeighingApprovalAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
+use Webkul\Support\Filament\Actions\ApproveAction;
+use Webkul\Support\Filament\Actions\RejectAction;
 use Webkul\Support\Filament\Concerns\HasRepeatableEntryColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
 
@@ -52,6 +54,8 @@ class ViewManufacturingOrder extends ViewRecord
                 ->activityPlans($this->getRecord()->activityPlans()),
             WeighingApprovalAction::forSlot('raw_material'),
             WeighingApprovalAction::forSlot('milling'),
+            ApproveAction::make(),
+            RejectAction::make(),
             ConfirmAction::make('confirm'),
             CheckAvailabilityAction::make('check_availability'),
             PlanAction::make('plan'),

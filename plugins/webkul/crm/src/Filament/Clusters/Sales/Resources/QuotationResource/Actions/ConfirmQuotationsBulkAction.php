@@ -30,14 +30,17 @@ class ConfirmQuotationsBulkAction extends BulkAction
             ->modalDescription(__('crm::filament/clusters/sales/resources/quotation.actions.confirm.description'))
             ->deselectRecordsAfterCompletion()
             ->action(function (Collection $records): void {
-                $confirmed = $records
+                [$waiting, $confirmed] = $records
                     ->filter(fn (Order $order): bool => static::canConfirm($order))
                     ->filter(fn (Order $order): bool => static::confirm($order))
-                    ->count();
+                    ->partition(fn (Order $order): bool => $order->isAwaitingApproval())
+                    ->map->count()
+                    ->all();
 
                 Notification::make()
                     ->success()
-                    ->title(__('crm::filament/clusters/sales/resources/quotation.actions.confirm.notification', ['confirmed' => $confirmed, 'skipped' => $records->count() - $confirmed]))
+                    ->title(__('crm::filament/clusters/sales/resources/quotation.actions.confirm.notification', ['confirmed' => $confirmed, 'skipped' => $records->count() - $confirmed - $waiting]))
+                    ->body($waiting ? __('crm::filament/clusters/sales/resources/quotation.actions.confirm.waiting', ['waiting' => $waiting]) : null)
                     ->send();
             });
     }

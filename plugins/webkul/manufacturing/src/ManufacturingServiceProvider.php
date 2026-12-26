@@ -98,12 +98,14 @@ class ManufacturingServiceProvider extends PackageServiceProvider
                 '2026_12_17_000001_add_uses_actual_quantity_to_manufacturing_bills_of_materials_table',
                 '2026_12_17_000003_add_weighing_approval_to_manufacturing_orders_table',
                 '2026_12_26_000001_relink_deliveries_to_manufacturing_orders',
+                '2026_12_27_120000_add_approval_steps_to_manufacturing_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
                 '2026_05_08_094021_create_manufacturing_operation_settings',
                 '2026_05_08_094031_create_manufacturing_planning_settings',
                 '2026_12_17_000002_add_max_total_loss_percent_to_manufacturing_operation_settings',
+                '2026_12_27_120000_add_approval_levels_to_manufacturing_operation_settings',
             ])
             ->runsSettings()
             ->hasDependencies([

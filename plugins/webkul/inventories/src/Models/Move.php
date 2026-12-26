@@ -746,7 +746,7 @@ class Move extends Model
             $defaults['restrict_partner_id'] = $restrictPartnerId;
         }
 
-        $splitAttributes = array_merge($this->toArray(), $defaults, ['id' => null]);
+        $splitAttributes = array_merge($this->getAttributes(), $defaults, ['id' => null]);
 
         $remaining = float_round(
             $this->product->uom->computeQuantity(max(0, $this->product_qty - $qty), $this->uom, round: false),

@@ -72,6 +72,8 @@ class OrderForm
 
                         if (! $record || $record->state !== OrderState::TO_APPROVE) {
                             unset($options[OrderState::TO_APPROVE->value]);
+                        } elseif ($progress = $record->approvalProgressLabel()) {
+                            $options[OrderState::TO_APPROVE->value] = $progress;
                         }
 
                         return $options;

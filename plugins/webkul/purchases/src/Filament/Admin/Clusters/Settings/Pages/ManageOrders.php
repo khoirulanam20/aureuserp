@@ -11,6 +11,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Support\Filament\Clusters\Settings;
+use Webkul\Support\Filament\Forms\Components\ApprovalLevels;
 
 class ManageOrders extends SettingsPage
 {
@@ -66,7 +67,11 @@ class ManageOrders extends SettingsPage
                             ->numeric()
                             ->default(0)
                             ->required()
-                            ->visible(fn (Get $get): bool => $get('enable_order_approval')),
+                            ->visible(fn (Get $get): bool => $get('enable_order_approval') && blank($get('approval_levels'))),
+                        ApprovalLevels::make('approval_levels')
+                            ->firstAmountFrom('order_validation_amount')
+                            ->helperText(__('purchases::filament/admin/clusters/settings/pages/manage-orders.form.approval-levels-helper-text'))
+                            ->visible(fn (Get $get): bool => (bool) $get('enable_order_approval')),
                     ]),
 
                 Toggle::make('enable_lock_confirmed_orders')

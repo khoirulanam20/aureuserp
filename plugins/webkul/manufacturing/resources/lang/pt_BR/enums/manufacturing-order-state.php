@@ -1,10 +1,11 @@
 <?php
 
 return [
-    'draft'     => 'Rascunho',
-    'confirmed' => 'Confirmado',
-    'progress'  => 'Em andamento',
-    'to-close'  => 'Para fechar',
-    'done'      => 'Concluído',
-    'cancel'    => 'Cancelada',
+    'draft'      => 'Rascunho',
+    'to-approve' => 'A aprovar',
+    'confirmed'  => 'Confirmado',
+    'progress'   => 'Em andamento',
+    'to-close'   => 'Para fechar',
+    'done'       => 'Concluído',
+    'cancel'     => 'Cancelada',
 ];

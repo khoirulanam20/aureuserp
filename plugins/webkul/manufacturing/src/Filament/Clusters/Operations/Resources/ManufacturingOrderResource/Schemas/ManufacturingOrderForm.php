@@ -90,12 +90,13 @@ class ManufacturingOrderForm
 
                         if (! $record) {
                             unset(
+                                $options[ManufacturingOrderState::TO_APPROVE->value],
                                 $options[ManufacturingOrderState::PROGRESS->value],
                                 $options[ManufacturingOrderState::TO_CLOSE->value],
                                 $options[ManufacturingOrderState::CANCEL->value],
                             );
                         } else {
-                            foreach ([ManufacturingOrderState::PROGRESS, ManufacturingOrderState::TO_CLOSE, ManufacturingOrderState::CANCEL] as $state) {
+                            foreach ([ManufacturingOrderState::TO_APPROVE, ManufacturingOrderState::PROGRESS, ManufacturingOrderState::TO_CLOSE, ManufacturingOrderState::CANCEL] as $state) {
                                 if ($currentState !== $state) {
                                     unset($options[$state->value]);
                                 }

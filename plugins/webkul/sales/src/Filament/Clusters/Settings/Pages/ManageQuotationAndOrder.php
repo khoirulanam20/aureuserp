@@ -7,10 +7,13 @@ use BezhanSalleh\FilamentShield\Traits\HasPageShield;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
+use Filament\Schemas\Components\Section;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use UnitEnum;
 use Webkul\Sale\Settings\QuotationAndOrderSettings;
 use Webkul\Support\Filament\Clusters\Settings;
+use Webkul\Support\Filament\Forms\Components\ApprovalLevels;
 
 class ManageQuotationAndOrder extends SettingsPage
 {
@@ -65,6 +68,16 @@ class ManageQuotationAndOrder extends SettingsPage
                 Toggle::make('enable_lock_confirm_sales')
                     ->label(__('sales::filament/clusters/settings/pages/manage-quotation-and-order.form.fields.lock-confirm-sales'))
                     ->helperText(__('sales::filament/clusters/settings/pages/manage-quotation-and-order.form.fields.lock-confirm-sales-help')),
+                Section::make(__('support::approval.section'))
+                    ->schema([
+                        Toggle::make('enable_order_approval')
+                            ->label(__('sales::filament/clusters/settings/pages/manage-quotation-and-order.form.fields.order-approval'))
+                            ->helperText(__('sales::filament/clusters/settings/pages/manage-quotation-and-order.form.fields.order-approval-help'))
+                            ->live(),
+                        ApprovalLevels::make('approval_levels')
+                            ->minItems(1)
+                            ->visible(fn (Get $get): bool => (bool) $get('enable_order_approval')),
+                    ]),
             ]);
     }
 }

@@ -15,6 +15,11 @@ return [
             'helper-text' => 'Définir l\'ordre dans lequel les ordres de travail doivent être traités. Activez cette fonctionnalité depuis l\'onglet Divers de chaque nomenclature.',
         ],
 
+        'enable-order-approval' => [
+            'label'       => 'Approbation des ordres de fabrication',
+            'helper-text' => 'Les ordres de fabrication doivent être approuvés, niveau par niveau, avant d\'être confirmés. Le montant minimum est comparé au coût de production estimé',
+        ],
+
         'enable-byproducts' => [
             'label'       => 'Sous-produits',
             'helper-text' => 'Générer des sous-produits pendant la production (A + B → C + D).',

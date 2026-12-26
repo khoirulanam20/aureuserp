@@ -239,6 +239,6 @@ it('hides the team colour picker without the team update permission', function (
 
 it('turns each team card figure into quotation list filter rules', function () {
     expect(TeamOrderScope::SALES_ORDERS->getFilterRules())->toBe(['state' => ['type' => 'state', 'data' => ['operator' => 'is', 'settings' => ['values' => ['sale']]]]])
-        ->and(TeamOrderScope::QUOTATIONS->getFilterRules()['state']['data']['settings']['values'])->toBe(['draft', 'sent'])
+        ->and(TeamOrderScope::QUOTATIONS->getFilterRules()['state']['data']['settings']['values'])->toBe(['draft', 'sent', 'to_approve'])
         ->and(TeamOrderScope::TO_INVOICE->getFilterRules()['invoice_status']['data']['settings']['values'])->toBe(['to_invoice']);
 });

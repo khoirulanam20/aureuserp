@@ -39,6 +39,12 @@ class ManufacturingOrderInfolist
                             $options[ManufacturingOrderState::CANCEL->value],
                         );
 
+                        if ($record->state !== ManufacturingOrderState::TO_APPROVE) {
+                            unset($options[ManufacturingOrderState::TO_APPROVE->value]);
+                        } elseif ($progress = $record->approvalProgressLabel()) {
+                            $options[ManufacturingOrderState::TO_APPROVE->value] = $progress;
+                        }
+
                         if ($record->state === ManufacturingOrderState::CANCEL) {
                             $options[ManufacturingOrderState::CANCEL->value] = ManufacturingOrderState::CANCEL->getLabel();
                         }
@@ -73,7 +79,7 @@ class ManufacturingOrderInfolist
                                     ->state(function (Order $record): string {
                                         $expectedQuantity = number_format((float) $record->quantity, 4, '.', '');
 
-                                        if ($record->state === ManufacturingOrderState::DRAFT) {
+                                        if (in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE])) {
                                             return $expectedQuantity.' '.($record->uom?->name ?? '—');
                                         }
 
@@ -98,7 +104,7 @@ class ManufacturingOrderInfolist
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.scheduled-end'))
                                     ->dateTime()
                                     ->placeholder('—')
-                                    ->visible(fn (Order $record): bool => $record->state !== ManufacturingOrderState::DRAFT),
+                                    ->visible(fn (Order $record): bool => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE])),
                                 TextEntry::make('assignedUser.name')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.infolist.sections.general.entries.responsible'))
                                     ->placeholder('—'),

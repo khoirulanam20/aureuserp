@@ -258,7 +258,7 @@ class Move extends BaseMove
 
             if (
                 ! $order
-                || in_array($order->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])
+                || in_array($order->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE, ManufacturingOrderState::DONE, ManufacturingOrderState::CANCEL])
                 || in_array($move->state, [MoveState::DONE, MoveState::CANCELED])
             ) {
                 return;
@@ -319,5 +319,17 @@ class Move extends BaseMove
     public function buildProcurementOptions(): ProcurementOptions
     {
         return parent::buildProcurementOptions()->linkBomLine($this->bom_line_id);
+    }
+
+    /**
+     * Expected cost of this component, in the company currency.
+     */
+    public function estimatedCost(): float
+    {
+        $quantity = $this->uom && $this->product?->uom
+            ? $this->uom->computeQuantity((float) $this->product_uom_qty, $this->product->uom, false)
+            : (float) $this->product_uom_qty;
+
+        return round(round((float) ($this->product?->cost ?? 0), 2) * $quantity, 2);
     }
 }

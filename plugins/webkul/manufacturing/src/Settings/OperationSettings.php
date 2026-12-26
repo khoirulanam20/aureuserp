@@ -14,6 +14,10 @@ class OperationSettings extends Settings
 
     public float $max_total_loss_percent;
 
+    public bool $enable_order_approval;
+
+    public array $approval_levels;
+
     public static function group(): string
     {
         return 'manufacturing_operation';

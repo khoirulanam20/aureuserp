@@ -94,6 +94,20 @@ class OrderWorkflow
 
         $settings = settings(OrderSettings::class);
 
+        if ($record->isAwaitingApproval()) {
+            throw ValidationException::withMessages(['state' => __('support::approval.still-waiting')]);
+        }
+
+        if ($record->usesApprovalLevels()) {
+            $record = $this->calculator->recompute($record);
+
+            return $record->submitForApproval()
+                ? $this->waitForApproval($record)
+                : $this->approve($record, $settings);
+        }
+
+        $record->clearApproval();
+
         $needsApproval = $settings->enable_order_approval
             && $record->total_amount >= $settings->order_validation_amount;
 
@@ -101,6 +115,19 @@ class OrderWorkflow
             return $this->approve($record, $settings);
         }
 
+        return $this->waitForApproval($record);
+    }
+
+    /**
+     * Confirms an order whose last approval level has just approved.
+     */
+    public function confirmApproved(Order $record): Order
+    {
+        return $this->approve($record, settings(OrderSettings::class));
+    }
+
+    protected function waitForApproval(Order $record): Order
+    {
         $record->update(['state' => PurchaseEnums\OrderState::TO_APPROVE]);
 
         return $this->calculator->recompute($record);
@@ -194,9 +221,14 @@ class OrderWorkflow
     /**
      * With order approval on, an order sent for approval or already confirmed can only be changed by an approver,
      * so its total cannot drop below (or rise above) the approval amount without a new approval.
+     * While it waits at an approval level nobody can change it: it has to be rejected first.
      */
     public function isLockedFor(Order $record, $user): bool
     {
+        if ($record->isAwaitingApproval()) {
+            return true;
+        }
+
         return settings(OrderSettings::class)->enable_order_approval
             && in_array($record->state, [
                 PurchaseEnums\OrderState::TO_APPROVE,
@@ -208,6 +240,8 @@ class OrderWorkflow
 
     public function cancel(Order $record): Order
     {
+        $record->clearApproval();
+
         $record->update([
             'state'                   => PurchaseEnums\OrderState::CANCELED,
             'mail_reminder_confirmed' => false,

@@ -10,6 +10,8 @@ class OrderSettings extends Settings
 
     public float $order_validation_amount;
 
+    public array $approval_levels;
+
     public bool $enable_lock_confirmed_orders;
 
     public bool $enable_purchase_agreements;
