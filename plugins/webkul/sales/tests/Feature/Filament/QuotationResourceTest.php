@@ -24,6 +24,8 @@ use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ListQ
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Pages\ViewQuotation;
 use Webkul\Sale\Mail\SaleOrderCancelQuotation;
 use Webkul\Sale\Models\Order;
+use Webkul\Support\Filament\Forms\Components\Repeater;
+use Webkul\Support\Filament\Forms\Components\Repeater\TableColumn;
 use Webkul\Support\Models\Currency;
 use Webkul\Support\Models\UOM;
 
@@ -392,6 +394,23 @@ it('fills the unit price per kilogram from the price per ton on a USD line', fun
     $test->set("data.products.$key.price_per_ton", 250)
         ->assertFormSet(["products.$key.price_unit" => 0.25]);
 });
+
+it('leaves room for a large quantity next to the stock warning', function (OrderState $state, string $width) {
+    FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'update_sale_quotation']);
+
+    $order = SaleHelper::order(['state' => $state]);
+    SaleHelper::line($order, SaleHelper::product(), qty: 260000, priceUnit: 1);
+
+    Livewire::test(EditQuotation::class, ['record' => $order->id])
+        ->assertFormFieldExists('products', function (Repeater $repeater) use ($width): bool {
+            $column = collect($repeater->getTableColumns())->first(fn (TableColumn $column): bool => $column->getName() === 'product_qty');
+
+            return $column->getWidth() === $width;
+        });
+})->with([
+    'draft, with the warning icon'        => [OrderState::DRAFT, '150px'],
+    'confirmed, without the warning icon' => [OrderState::SALE, '110px'],
+]);
 
 it('keeps the cents of a price per ton in the order and its invoice', function (float $pricePerTon, float $kilograms, float $total) {
     FilamentHelper::actingAs(['view_any_sale_quotation', 'view_sale_quotation', 'create_sale_quotation', 'update_sale_quotation']);

@@ -388,14 +388,15 @@ class QuotationForm
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.product'))
                     ->resizable()
                     ->wrapHeader(false)
-                    ->width(300)
+                    ->width(240)
                     ->markAsRequired()
                     ->toggleable(),
                 TableColumn::make('product_qty')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.quantity'))
                     ->markAsRequired()
                     ->resizable()
-                    ->wrapHeader(false),
+                    ->wrapHeader(false)
+                    ->width(fn (): int => $record?->state === OrderState::SALE ? 110 : 150),
                 TableColumn::make('qty_delivered')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.qty-delivered'))
                     ->toggleable()
