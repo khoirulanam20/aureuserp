@@ -348,11 +348,16 @@ class Operation extends Model
         );
     }
 
+    /**
+     * A new transfer always takes its own number, also when it is copied from another one. The original type is still
+     * empty while the created event runs, so that save does not count as a change of type and take a second number.
+     */
     public function updateName()
     {
+        $hasNewType = $this->getOriginal('operation_type_id') !== null && $this->isDirty('operation_type_id');
+
         if (
-            $this->exists
-            && $this->isDirty('operation_type_id')
+            (! $this->exists || $hasNewType)
             && ! in_array($this->state, [OperationState::DONE, OperationState::CANCELED])
         ) {
             $this->name = null;
