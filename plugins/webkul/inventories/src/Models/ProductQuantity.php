@@ -336,7 +336,7 @@ class ProductQuantity extends Model
             ? null
             : static::query()
                 ->whereIn('id', $candidates->pluck('id'))
-                ->orderBy('lot_id')
+                ->orderByRaw('lot_id IS NULL')
                 ->orderBy('id')
                 ->lockForUpdate()
                 ->first();
