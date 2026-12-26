@@ -83,7 +83,7 @@ Hasil terakhir: **4 passed (19 assertions)**.
 | 3 | Klik Cancel | BoM tetap yang lama, editan utuh |
 | 4 | Tab kosong lalu ganti BoM | Tanpa dialog, BoM langsung berganti |
 
-> ⚠️ **PENTING sebelum menjalankan test:** helper test bawaan (`TestBootstrapHelper::ensureERPInstalled()`) menjalankan `migrate:fresh` di database yang dipakai test. Tanpa database test terpisah, **database dev akan terhapus**. Buat `.env.testing` (sudah ada di `.gitignore`) berisi salinan `.env` dengan:
+> ⚠️ **PENTING sebelum menjalankan test:** helper test bawaan (`TestBootstrapHelper::ensureERPInstalled()`) menjalankan `migrate:fresh` di database yang dipakai test. Sejak ERP-73, test ditolak kalau database-nya sama dengan `.env` atau namanya tidak memuat `test`. Buat `.env.testing` (sudah ada di `.gitignore`) berisi salinan `.env` dengan:
 > ```
 > APP_ENV=testing
 > DB_DATABASE=aerouserp_test

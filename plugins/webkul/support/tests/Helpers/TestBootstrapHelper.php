@@ -1,12 +1,15 @@
 <?php
 
 use Filament\Facades\Filament;
+use Illuminate\Support\Env;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 use Webkul\PluginManager\PackageServiceProvider;
+
+require_once __DIR__.'/TestDatabaseGuard.php';
 
 class TestBootstrapHelper
 {
@@ -215,12 +218,16 @@ class TestBootstrapHelper
     public static function ensureERPInstalled(): void
     {
         if (static::$isERPInstalled) {
+            static::ensureSafeDatabase();
+
             return;
         }
 
         static::rememberProvidersBootedBeforeFresh();
 
         static::ensureWorkerDatabase();
+
+        static::ensureSafeDatabase();
 
         if (static::shouldReuseDatabase()) {
             static::assertDatabaseIsInstalled();
@@ -249,6 +256,11 @@ class TestBootstrapHelper
         static::$isERPInstalled = true;
 
         static::bootInstalledPluginProviders();
+    }
+
+    private static function ensureSafeDatabase(): void
+    {
+        TestDatabaseGuard::ensureSafe(DB::connection()->getDatabaseName(), env('TEST_TOKEN'));
     }
 
     /**
@@ -363,11 +375,21 @@ class TestBootstrapHelper
         }
     }
 
+    /**
+     * Parallel workers get their own database. GitHub Actions only provides the .env database, so it gets a
+     * separate one as well.
+     */
     private static function ensureWorkerDatabase(): void
     {
         $token = env('TEST_TOKEN');
 
-        if (blank($token)) {
+        $suffix = match (true) {
+            filled($token)                                                    => '_p'.$token,
+            filter_var(env('GITHUB_ACTIONS', false), FILTER_VALIDATE_BOOLEAN) => '_test',
+            default                                                           => null,
+        };
+
+        if ($suffix === null) {
             return;
         }
 
@@ -375,7 +397,11 @@ class TestBootstrapHelper
 
         $connection = config("database.connections.{$default}");
 
-        $workerDatabase = $connection['database'].'_p'.$token;
+        if (str_ends_with($connection['database'], $suffix)) {
+            return;
+        }
+
+        $workerDatabase = $connection['database'].$suffix;
 
         if ($connection['driver'] === 'pgsql') {
             $pdo = new PDO(
@@ -415,7 +441,20 @@ class TestBootstrapHelper
 
         $_SERVER['DB_DATABASE'] = $workerDatabase;
 
-        static::ensureWorkerViewPath($token);
+        if (filled($token)) {
+            static::ensureWorkerViewPath($token);
+        }
+
+        static::keepEnvironmentOverrides();
+    }
+
+    /**
+     * Every test boots a new application that loads .env again and overwrites the values it loaded before. A new
+     * repository treats the current values as externally defined, so the separate database stays selected.
+     */
+    private static function keepEnvironmentOverrides(): void
+    {
+        Env::enablePutenv();
     }
 
     private static function ensureWorkerViewPath(string $token): void

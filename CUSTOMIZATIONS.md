@@ -187,19 +187,29 @@ php artisan test --compact plugins/webkul/manufacturing/tests/Feature/Filament/M
 
 ---
 
-## Infrastruktur test: `TEST_REUSE_DB`
+## Infrastruktur test: database terpisah dan `TEST_REUSE_DB`
 
 **Masalah:** test bawaan selalu menjalankan `migrate:fresh` + `erp:install`. Ini pernah menghapus database pengembangan.
 
 **File upstream yang diubah:**
 - `plugins/webkul/support/tests/Helpers/TestBootstrapHelper.php`
 
+**File baru:**
+- `plugins/webkul/support/tests/Helpers/TestDatabaseGuard.php`
+
+**Test wajib memakai database terpisah (ERP-73).** Di semua mode, test berhenti dengan error sebelum mengubah data kalau:
+- nama database sama dengan `DB_DATABASE` di `.env`, atau
+- namanya tidak memuat `test` atau `testing` sebagai kata terpisah. `erp_server_test` diterima, `erp_server` dan `latest_erp` ditolak.
+
+Database worker paralel (`<nama>_p<TEST_TOKEN>`) dibuat otomatis dan diterima. Di GitHub Actions, test otomatis memakai `<nama>_test`, jadi workflow tidak perlu diubah.
+
 **Perilaku saat `TEST_REUSE_DB=true`:**
 - Test memakai database yang sudah ter-install, tanpa fresh dan tanpa install ulang.
 - Kalau database belum ter-install, test berhenti dengan error, bukan menghapus data.
 - Setelah test selesai, auto-increment MySQL dikembalikan ke `MAX(id)+1`, supaya ID tidak loncat akibat transaksi test yang di-rollback.
-- Tanpa env itu, perilakunya sama persis dengan upstream, jadi CI tidak terpengaruh.
+- Tanpa env itu, database test dihapus dan di-install ulang setiap kali test dijalankan, sama seperti upstream.
 
 **Pemakaian lokal:**
-- Isi `.env.testing` (gitignored) dengan salinan `.env`, ditambah `APP_ENV=testing` dan `TEST_REUSE_DB=true`.
-- **Jangan jalankan test tanpa `.env.testing`.** Tanpa file itu, `migrate:fresh` akan jalan di database dari `.env`.
+- Buat database kosong, misalnya `erp_server_test`.
+- Isi `.env.testing` (gitignored) dengan salinan `.env`, lalu ubah `APP_ENV=testing` dan `DB_DATABASE=erp_server_test`.
+- Setelah database itu ter-install (sekali menjalankan test sudah cukup), tambahkan `TEST_REUSE_DB=true` supaya test berikutnya lebih cepat.
