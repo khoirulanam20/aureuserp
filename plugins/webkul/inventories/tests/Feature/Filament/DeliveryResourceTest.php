@@ -4,12 +4,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
 use Webkul\Inventory\Enums\OperationState;
+use Webkul\Inventory\Enums\OperationType as OperationTypeEnum;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Filament\Clusters\Operations\Actions as OperationActions;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\CreateDelivery;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\EditDelivery;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\ListDeliveries;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\ViewDelivery;
+use Webkul\Inventory\Models\OperationType;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 
@@ -79,6 +81,27 @@ it('renders the delivery create page', function () {
     FilamentHelper::actingAs(['view_any_inventory_delivery', 'create_inventory_delivery']);
 
     Livewire::test(CreateDelivery::class)->assertOk();
+});
+
+it('defaults a new delivery to the oldest operation type once other warehouses exist', function () {
+    FilamentHelper::actingAs(['view_any_inventory_delivery', 'create_inventory_delivery']);
+
+    InventoryHelper::warehouse();
+
+    $operationTypes = OperationType::where('type', OperationTypeEnum::OUTGOING)
+        ->where('company_id', InventoryHelper::company()->id)
+        ->orderBy('id')
+        ->get();
+
+    expect($operationTypes->count())->toBeGreaterThan(1);
+
+    $oldest = $operationTypes->first();
+
+    $oldest->update(['name' => $oldest->name.' Updated']);
+
+    Livewire::test(CreateDelivery::class)
+        ->assertOk()
+        ->assertSet('data.operation_type_id', $oldest->id);
 });
 
 it('renders the delivery edit page', function () {
