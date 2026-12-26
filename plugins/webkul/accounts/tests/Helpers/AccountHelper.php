@@ -65,7 +65,7 @@ class AccountHelper
 
     public static function currency(): Currency
     {
-        return Currency::query()->firstOrFail();
+        return static::company()->currency;
     }
 
     public static function account(string $type = 'income'): Account

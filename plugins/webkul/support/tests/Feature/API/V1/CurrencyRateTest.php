@@ -164,7 +164,7 @@ it('updates a currency rate for authorized users', function () {
     $this->patchJson(currencyRateRoute('update', $currency, $rate), ['rate' => 1.25])
         ->assertOk()
         ->assertJsonPath('message', 'Currency rate updated successfully.')
-        ->assertJsonPath('data.rate', '1.250000');
+        ->assertJsonPath('data.rate', '1.250000000000000');
 
     $this->assertDatabaseHas('currency_rates', [
         'id'   => $rate->id,
@@ -186,4 +186,14 @@ it('deletes a currency rate for authorized users', function () {
         ->assertJsonPath('message', 'Currency rate deleted successfully.');
 
     $this->assertDatabaseMissing('currency_rates', ['id' => $rate->id]);
+});
+
+it('stores a rate as small as one rupiah in dollars', function () {
+    actingAsCurrencyRateApiUser(['update_support_currency']);
+
+    $currency = Currency::factory()->create();
+
+    $this->postJson(currencyRateRoute('store', $currency), ['name' => '2026-01-01', 'rate' => 0.0000625])
+        ->assertCreated()
+        ->assertJsonPath('data.inverse_rate', 16000);
 });

@@ -20,6 +20,7 @@ use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Support\View\Components\InputComponent\WrapperComponent\IconComponent;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema as DBSchema;
@@ -42,6 +43,7 @@ use Webkul\Sale\Enums\QtyDeliveredMethod;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\CustomerResource;
 use Webkul\Sale\Filament\Clusters\Products\Resources\ProductResource;
 use Webkul\Sale\Livewire\QuotationSummary;
+use Webkul\Sale\Models\Order;
 use Webkul\Sale\Models\Partner;
 use Webkul\Sale\Models\Product;
 use Webkul\Sale\Settings\PriceSettings;
@@ -121,8 +123,12 @@ class QuotationForm
                                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.expiration'))
                                     ->native(false)
                                     ->default(fn (QuotationAndOrderSettings $settings) => now()->addDays($settings->default_quotation_validity))
-                                    ->required()
-                                    ->hidden(fn ($record) => $record)
+                                    ->required(fn ($record): bool => ! $record)
+                                    ->rule(fn (Get $get): \Closure => function (string $attribute, $value, \Closure $fail) use ($get): void {
+                                        if (Order::expiresBeforeOrder($value, $get('date_order'))) {
+                                            $fail(__('sales::filament/clusters/orders/resources/quotation.form.section.general.fields.expiration-too-early'));
+                                        }
+                                    }, fn (DatePicker $component): bool => ! $component->isDisabled())
                                     ->disabled(fn ($record): bool => $record?->locked || in_array($record?->state, [OrderState::SALE, OrderState::CANCEL])),
                                 DatePicker::make('date_order')
                                     ->label(function ($record) {
@@ -382,14 +388,15 @@ class QuotationForm
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.product'))
                     ->resizable()
                     ->wrapHeader(false)
-                    ->width(300)
+                    ->width(240)
                     ->markAsRequired()
                     ->toggleable(),
                 TableColumn::make('product_qty')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.quantity'))
                     ->markAsRequired()
                     ->resizable()
-                    ->wrapHeader(false),
+                    ->wrapHeader(false)
+                    ->width(fn (): int => $record?->state === OrderState::SALE ? 110 : 150),
                 TableColumn::make('qty_delivered')
                     ->label(__('sales::filament/clusters/orders/resources/quotation.form.tabs.order-line.repeater.products.columns.qty-delivered'))
                     ->toggleable()
@@ -523,6 +530,7 @@ class QuotationForm
                     ->default(1)
                     ->numeric()
                     ->maxValue(99999999999)
+                    ->rule('gt:0', fn (?Model $record): bool => ! $record?->display_type && ! $record?->is_downpayment)
                     ->live(onBlur: true)
                     ->suffix(function ($record, Get $get): mixed {
                         if (! Package::isPluginInstalled('inventories')) {
@@ -595,8 +603,8 @@ class QuotationForm
                             }
                         };
                     })
-                    ->afterStateUpdated(function (Set $set, Get $get) {
-                        static::afterProductQtyUpdated($set, $get);
+                    ->afterStateUpdated(function (Set $set, Get $get, mixed $old) {
+                        static::afterProductQtyUpdated($set, $get, $old);
                     })
                     ->disabled(fn (): bool => $record?->locked || in_array($record?->state, [OrderState::CANCEL])),
                 TextInput::make('qty_delivered')
@@ -1094,7 +1102,11 @@ class QuotationForm
         self::calculateLineTotals($set, $get);
     }
 
-    private static function afterProductQtyUpdated(Set $set, Get $get): void
+    /**
+     * Only a price that still is the automatic one for the old quantity follows the new quantity (price list tiers);
+     * a price typed by the user stays.
+     */
+    private static function afterProductQtyUpdated(Set $set, Get $get, mixed $oldQuantity): void
     {
         if (! $get('product_id')) {
             return;
@@ -1114,7 +1126,7 @@ class QuotationForm
 
         if (static::linePricedPerTon($get) && filled($get('price_per_ton'))) {
             $set('price_unit', static::pricePerTonToUnitPrice($get('price_per_ton'), $get('product_uom_id')));
-        } else {
+        } elseif (round((float) $get('price_unit'), 4) === round(static::calculateUnitPrice($get, $oldQuantity), 2)) {
             $set('price_unit', round(static::calculateUnitPrice($get), 2));
         }
 
@@ -1306,7 +1318,7 @@ class QuotationForm
 
         $ton = static::tonUomFor($uom);
 
-        return $ton ? round($ton->computePrice((float) $pricePerTon, $uom), 4) : 0.0;
+        return $ton ? round($ton->computePrice((float) $pricePerTon, $uom), 8) : 0.0;
     }
 
     private static function afterPricePerTonUpdated(Set $set, Get $get): void
@@ -1385,7 +1397,7 @@ class QuotationForm
         return $fromUom->computeQuantity((float) ($quantity ?? 0), $toUom, false);
     }
 
-    private static function calculateUnitPrice($get)
+    private static function calculateUnitPrice($get, mixed $quantity = null)
     {
         $product = Product::withTrashed()->find($get('product_id'));
 
@@ -1397,7 +1409,7 @@ class QuotationForm
             $product,
             static::resolvePriceList($get('../../price_list_id')),
             filled($get('product_uom_id')) ? (int) $get('product_uom_id') : null,
-            floatval($get('product_qty') ?? 1),
+            floatval($quantity ?? $get('product_qty') ?? 1),
             filled($get('../../currency_id')) ? (int) $get('../../currency_id') : null,
             filled($get('../../company_id')) ? (int) $get('../../company_id') : current_company_id(),
         );

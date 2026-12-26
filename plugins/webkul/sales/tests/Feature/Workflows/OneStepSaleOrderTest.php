@@ -2,6 +2,7 @@
 
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Validation\ValidationException;
 use Webkul\Inventory\Enums\DeliveryStep;
 use Webkul\Inventory\Enums\LocationType;
 use Webkul\Inventory\Enums\MoveState;
@@ -251,15 +252,23 @@ it('links the customer return move back to the delivery move and order line', fu
         ->and($returnMove->destinationLocation->type)->toBe(LocationType::INTERNAL);
 });
 
-it('cancels the sale order cleanly after a delivery has been returned', function () {
+it('only cancels a delivered sale order once everything has been returned', function () {
     $order = SaleHelper::confirmedOrder($this->warehouse, $this->product, 10);
 
     SaleHelper::deliverChain($order);
 
     $delivery = SaleHelper::customerDelivery($order);
-    $return = Inventory::createReturn($delivery, [$delivery->refresh()->moves->first()->id => 4]);
+    $moveId = $delivery->refresh()->moves->first()->id;
 
-    Inventory::completeTransfer($return->refresh());
+    expect(fn () => SaleOrderFacade::cancelSaleOrder($order->refresh()))->toThrow(ValidationException::class, $delivery->name);
+
+    Inventory::completeTransfer(Inventory::createReturn($delivery, [$moveId => 4])->refresh());
+
+    expect(fn () => SaleOrderFacade::cancelSaleOrder($order->refresh()))->toThrow(ValidationException::class, $delivery->name)
+        ->and($order->refresh()->state)->toBe(OrderState::SALE)
+        ->and($delivery->refresh()->state)->toBe(OperationState::DONE);
+
+    Inventory::completeTransfer(Inventory::createReturn($delivery->refresh(), [$moveId => 6])->refresh());
 
     SaleOrderFacade::cancelSaleOrder($order->refresh());
 
@@ -352,4 +361,15 @@ it('reserves and delivers a specific lot for a lot-tracked sale', function () {
     expect((float) $order->refresh()->lines->first()->qty_delivered)->toBe(10.0)
         ->and($moveLine->lot_id)->toBe($lot->id)
         ->and(InventoryHelper::onHand($product, $this->stock))->toBe(0.0);
+});
+
+it('keeps the delivered quantity when a return above it is refused', function () {
+    $order = SaleHelper::confirmedOrder($this->warehouse, $this->product, 10);
+
+    SaleHelper::deliverChain($order);
+
+    $delivery = SaleHelper::customerDelivery($order)->refresh();
+
+    expect(fn () => Inventory::createReturn($delivery, [$delivery->moves->first()->id => 16]))->toThrow(Exception::class, 'Only 10 Units')
+        ->and((float) $order->refresh()->lines->first()->qty_delivered)->toBe(10.0);
 });

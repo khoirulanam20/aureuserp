@@ -685,3 +685,11 @@ it('throws when a move line quantity violates the unit rounding precision', func
     expect(fn () => Inventory::completeTransfer($operation->refresh()))
         ->toThrow(Exception::class, Str::before(__('inventories::system.inventory-manager.validate.quantity-rounding-mismatch'), ':'));
 });
+
+it('refuses to return more than was received', function () {
+    $operation = validatedOneStepReceipt($this->warehouse, $this->product, 10);
+
+    expect(fn () => Inventory::createReturn($operation, [$operation->moves->first()->id => 11]))
+        ->toThrow(Exception::class, 'Only 10 Units of '.$this->product->name.' can still be returned.')
+        ->and(InventoryHelper::onHand($this->product, $this->stock))->toBe(10.0);
+});

@@ -99,6 +99,7 @@ return [
         'component-scanned'         => 'Component scanned. Consumed quantity increased.',
         'component-not-on-order'    => 'This product is not a component of this manufacturing order.',
         'component-counted'         => 'Component quantity saved.',
+        'reserved-components'       => 'This order uses stock reserved for other documents: :components. Press Mark as Done again to continue.',
         'component-editor-title'    => 'Component details',
         'component-editor-subtitle' => 'Review the component and update the consumed quantity.',
         'component-edit-tooltip'    => 'Edit component',

@@ -99,6 +99,7 @@ return [
         'component-scanned'         => 'Componente escaneado. Cantidad consumida aumentada.',
         'component-not-on-order'    => 'Este producto no es un componente de esta orden de fabricación.',
         'component-counted'         => 'Cantidad del componente guardada.',
+        'reserved-components'       => 'Esta orden usa existencias reservadas para otros documentos: :components. Pulse Marcar como hecho de nuevo para continuar.',
         'component-editor-title'    => 'Detalles del componente',
         'component-editor-subtitle' => 'Revise el componente y actualice la cantidad consumida.',
         'component-edit-tooltip'    => 'Editar componente',

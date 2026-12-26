@@ -18,6 +18,10 @@ class PaymentRegistrar
 {
     public function register(PaymentRegister $register): void
     {
+        if ((float) $register->amount <= 0) {
+            throw new Exception(__('accounts::account-manager.payment.amount-positive'));
+        }
+
         $batches = $this->payableBatches($register);
 
         $singleBatch = $batches[0];

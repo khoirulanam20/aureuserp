@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Throwable;
 use Webkul\Account\Models\FiscalPosition;
@@ -152,6 +153,11 @@ class Order extends Model
         return $this->lines->sum('qty_to_invoice');
     }
 
+    public function hasLinesToInvoice(): bool
+    {
+        return $this->lines->contains(fn (OrderLine $line): bool => (float) $line->qty_to_invoice > 0);
+    }
+
     public function campaign()
     {
         return $this->belongsTo(UtmCampaign::class, 'campaign_id');
@@ -255,6 +261,16 @@ class Order extends Model
     public function operations(): HasMany
     {
         return $this->hasMany(Operation::class, 'sale_order_id');
+    }
+
+    /**
+     * Compares days only, so an order that expires on its own date is fine whatever its time.
+     */
+    public static function expiresBeforeOrder(mixed $validityDate, mixed $orderDate): bool
+    {
+        return filled($validityDate)
+            && filled($orderDate)
+            && Carbon::parse($validityDate)->startOfDay()->lt(Carbon::parse($orderDate)->startOfDay());
     }
 
     public function updateName()

@@ -71,6 +71,7 @@ class PurchaseServiceProvider extends PackageServiceProvider
                 '2026_08_03_130000_seed_purchases_sequences',
                 '2026_12_21_100000_add_freight_amount_to_purchases_orders_table',
                 '2026_12_24_100000_mark_purchased_partners_as_vendors',
+                '2026_12_26_110000_widen_currency_rate_on_purchases_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([

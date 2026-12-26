@@ -13,6 +13,8 @@ use Webkul\Crm\Mail\LeadMessageMail;
 use Webkul\Crm\Models\Lead;
 use Webkul\Crm\Models\LostReason;
 
+require_once __DIR__.'/../../../Helpers/CRMHelper.php';
+
 it('offers the lead bulk actions on the pipeline list', function () {
     CRMHelper::actingAsCRMUser(['opportunity']);
 

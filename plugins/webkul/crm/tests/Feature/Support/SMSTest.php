@@ -11,6 +11,8 @@ use Webkul\Crm\Settings\SMSSettings;
 use Webkul\Support\Filament\Clusters\Settings;
 use Webkul\Support\Models\Country;
 
+require_once __DIR__.'/../../Helpers/CRMHelper.php';
+
 it('lists the SMS gateway page in the global settings', function () {
     expect(ManageSMS::getCluster())->toBe(Settings::class);
 });

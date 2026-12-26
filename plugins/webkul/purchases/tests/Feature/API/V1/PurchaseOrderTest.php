@@ -13,6 +13,8 @@ use Webkul\Support\Models\Currency;
 
 require_once __DIR__.'/../../../../../support/tests/Helpers/SecurityHelper.php';
 require_once __DIR__.'/../../../../../support/tests/Helpers/TestBootstrapHelper.php';
+require_once __DIR__.'/../../../../../inventories/tests/Helpers/InventoryHelper.php';
+require_once __DIR__.'/../../../Helpers/PurchaseHelper.php';
 
 const PURCHASE_ORDER_JSON_STRUCTURE = [
     'id',
@@ -264,7 +266,9 @@ it('deletes a purchase order for authorized users', function () {
 it('confirms a draft purchase order', function () {
     actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
 
-    $order = Order::factory()->draft()->create();
+    $order = Order::factory()->draft()->create(['operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+
+    PurchaseHelper::line($order, PurchaseHelper::product(), qty: 10, priceUnit: 100);
 
     $this->postJson(route('admin.api.v1.purchases.purchase-orders.confirm', ['id' => $order->id]))
         ->assertOk()
@@ -275,7 +279,9 @@ it('confirms a draft purchase order', function () {
 it('confirms a sent purchase order', function () {
     actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
 
-    $order = Order::factory()->sent()->create();
+    $order = Order::factory()->sent()->create(['operation_type_id' => InventoryHelper::warehouse()->in_type_id]);
+
+    PurchaseHelper::line($order, PurchaseHelper::product(), qty: 10, priceUnit: 100);
 
     $this->postJson(route('admin.api.v1.purchases.purchase-orders.confirm', ['id' => $order->id]))
         ->assertOk()
@@ -467,4 +473,27 @@ it('forbids a non-approver from updating an order waiting for approval but still
     expect($order->refresh()->partner_reference)->toBe('before');
 
     $this->postJson(purchaseOrderRoute('cancel', $order))->assertOk();
+});
+
+it('rejects a purchase order line without a quantity above zero', function (float $quantity) {
+    actingAsPurchaseOrderApiUser(['create_purchase_purchase::order']);
+
+    $payload = purchaseOrderPayload(lineCount: 1);
+    $payload['lines'][0]['product_qty'] = $quantity;
+
+    $this->postJson(purchaseOrderRoute('store'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lines.0.product_qty']);
+})->with(['zero' => 0, 'negative' => -5]);
+
+it('rejects confirming a purchase order without products', function () {
+    actingAsPurchaseOrderApiUser(['update_purchase_purchase::order']);
+
+    $order = Order::factory()->draft()->create();
+
+    $this->postJson(purchaseOrderRoute('confirm', ['id' => $order->id]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lines']);
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
 });

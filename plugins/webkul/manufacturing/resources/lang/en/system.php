@@ -38,6 +38,8 @@ return [
         'component-serial-number-consumed'         => 'The serial number :number used for component :component has already been consumed',
         'insufficient-component-stock'             => 'Not enough stock to produce this order: :components. Receive the stock or lower the quantity first.',
         'insufficient-component-stock-item'        => ':component (needs :required :uom, on hand :available :uom)',
+        'reserved-component-item'                  => ':component (:quantity :uom from :document)',
+        'reserved-components-changed'              => 'Not produced, because it would also use stock reserved for other documents: :components. Press Produce again to review it.',
         'multiple-component-lots'                  => 'This manufacturing order uses actual quantities and must consume a single lot, but its components use several: :lots',
         'total-loss-warning'                       => 'Lot :lot: total loss :total_loss is above the :limit% limit. Process loss: :process_loss.',
         'weighing-approved'                        => ':role approved the weighing.',

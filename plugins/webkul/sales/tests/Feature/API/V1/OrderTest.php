@@ -317,3 +317,69 @@ it('prices an order line from the price list when no unit price is sent', functi
 
     expect((float) OrderLine::query()->where('order_id', $response->json('data.id'))->value('price_unit'))->toBe(77.0);
 });
+
+it('rejects an order line without a quantity above zero', function (float $quantity) {
+    actingAsSalesOrderApiUser(['create_sale_order']);
+
+    $payload = salesOrderPayload(lineCount: 1);
+    $payload['lines'][0]['product_qty'] = $quantity;
+
+    $this->postJson(salesOrderRoute('store'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lines.0.product_qty']);
+})->with(['zero' => 0, 'negative' => -5]);
+
+it('rejects confirming an order without products', function () {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::DRAFT]);
+
+    $this->postJson(salesOrderRoute('confirm', $order->id))
+        ->assertUnprocessable()
+        ->assertJsonPath('message', 'Add at least one product before confirming.');
+
+    expect($order->refresh()->state)->toBe(OrderState::DRAFT);
+});
+
+it('rejects cancelling an order whose goods were delivered', function () {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::SALE]);
+
+    OrderLine::factory()->make(['order_id' => $order->id, 'state' => OrderState::SALE, 'qty_delivered' => 3])->saveQuietly();
+
+    $this->postJson(salesOrderRoute('cancel', $order->id))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['order']);
+
+    expect($order->refresh()->state)->toBe(OrderState::SALE);
+});
+
+it('rejects an order that expires before its order date', function () {
+    actingAsSalesOrderApiUser(['create_sale_order']);
+
+    $payload = salesOrderPayload(lineCount: 1, overrides: ['date_order' => '2026-12-26', 'validity_date' => '2026-12-16']);
+
+    $this->postJson(salesOrderRoute('store'), $payload)
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['validity_date']);
+
+    $this->postJson(salesOrderRoute('store'), [...$payload, 'validity_date' => '2026-12-26'])->assertCreated();
+});
+
+it('compares a single updated date with the one already on the order', function (array $changes, bool $accepted) {
+    actingAsSalesOrderApiUser(['update_sale_order']);
+
+    $order = Order::factory()->create(['state' => OrderState::DRAFT, 'date_order' => '2026-12-10', 'validity_date' => '2026-12-20']);
+
+    $response = $this->patchJson(salesOrderRoute('update', $order), $changes);
+
+    $accepted
+        ? $response->assertOk()
+        : $response->assertUnprocessable()->assertJsonValidationErrors(['validity_date']);
+})->with([
+    'expiration too early'    => [['validity_date' => '2026-12-09'], false],
+    'order date too late'     => [['date_order' => '2026-12-21'], false],
+    'expiration removed'      => [['validity_date' => null], true],
+    'expiration on order day' => [['validity_date' => '2026-12-10'], true],
+]);

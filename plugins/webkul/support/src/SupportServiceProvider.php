@@ -82,6 +82,8 @@ class SupportServiceProvider extends PackageServiceProvider
                 '2026_07_16_000001_create_quick_navigation_favorites_table',
                 '2026_07_30_110000_null_company_on_utm_campaigns',
                 '2026_08_03_120000_create_sequences_table',
+                '2026_12_26_110000_widen_rate_on_currency_rates_table',
+                '2026_12_26_120000_refine_rounding_of_weight_units',
             ])
             ->runsMigrations()
             ->hasSettings([

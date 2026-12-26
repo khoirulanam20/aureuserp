@@ -12,6 +12,7 @@ use Webkul\Account\Enums\PaymentState;
 use Webkul\Account\Enums\RepartitionType;
 use Webkul\Account\Enums\TaxIncludeOverride;
 use Webkul\Account\Enums\TypeTaxUse;
+use Webkul\Account\Models\Payment;
 use Webkul\Account\Models\TaxPartition;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
@@ -214,6 +215,8 @@ it('adds a rounding line and rounds the total to the cash-rounding precision', f
 
 it('records the foreign amount and company balance separately on a foreign-currency invoice', function () {
     $currency = AccountHelper::otherCurrency();
+
+    AccountHelper::setCurrencyRate($currency, 2.0);
 
     $invoice = AccountHelper::invoice(MoveType::OUT_INVOICE, $this->partner, null, [
         'currency_id'           => $currency->id,
@@ -491,3 +494,17 @@ it('keeps section and note lines through post without affecting the balance', fu
         ->and((float) $lines->sum(fn ($l) => (float) $l->debit))->toBe(200.0)
         ->and((float) $lines->sum(fn ($l) => (float) $l->credit))->toBe(200.0);
 });
+
+it('does not register a payment that is not above zero, whatever the caller', function (float $amount) {
+    AccountHelper::bankJournal();
+
+    $invoice = AccountHelper::invoice(MoveType::OUT_INVOICE, $this->partner);
+    AccountHelper::productLine($invoice, $this->income, qty: 2, priceUnit: 100);
+    AccountHelper::post($invoice);
+
+    $payments = Payment::query()->count();
+
+    expect(fn () => AccountHelper::pay($invoice->refresh(), $amount))->toThrow(Exception::class, __('accounts::account-manager.payment.amount-positive'))
+        ->and(Payment::query()->count())->toBe($payments)
+        ->and((float) $invoice->refresh()->amount_residual)->toBe(200.0);
+})->with(['zero' => 0, 'negative' => -5000, 'stored as zero' => 0.00001]);

@@ -576,3 +576,14 @@ it('numbers the receipts of orders confirmed one after another without gaps', fu
 
     expect($numbers)->toBe([$numbers[0], $numbers[0] + 1, $numbers[0] + 2]);
 });
+
+it('keeps the received quantity when a return above it is refused', function () {
+    $order = confirmedPurchaseOrder($this->warehouse, $this->product, 10);
+
+    Inventory::completeTransfer($order->operations->first()->refresh());
+
+    $receipt = $order->refresh()->operations->first();
+
+    expect(fn () => Inventory::createReturn($receipt, [$receipt->moves->first()->id => 11]))->toThrow(Exception::class, 'Only 10 Units')
+        ->and((float) $order->refresh()->lines->first()->qty_received)->toBe(10.0);
+});

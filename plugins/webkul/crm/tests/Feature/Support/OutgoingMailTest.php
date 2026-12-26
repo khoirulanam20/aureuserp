@@ -10,6 +10,8 @@ use Webkul\Crm\Services\Mail\OutgoingMailer;
 use Webkul\Crm\Settings\OutgoingMailSettings;
 use Webkul\Support\Filament\Clusters\Settings;
 
+require_once __DIR__.'/../../Helpers/CRMHelper.php';
+
 it('lists the email pages in the global settings', function () {
     expect(MailServerResource::getCluster())->toBe(Settings::class)
         ->and(InboundEmailResource::getCluster())->toBe(Settings::class)

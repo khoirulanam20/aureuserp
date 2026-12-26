@@ -175,3 +175,20 @@ it('registers a full payment and marks the bill paid through the action', functi
 
     expect($bill->refresh()->payment_state)->toBe(PaymentState::PAID);
 });
+
+it('refuses to pay a bill with an amount that is not above zero', function (float $amount) {
+    FilamentHelper::actingAs(['view_any_account_bill', 'update_account_bill']);
+
+    AccountHelper::bankJournal();
+
+    $bill = postedBillRecord();
+    $residual = (float) $bill->amount_residual;
+
+    Livewire::test(EditBill::class, ['record' => $bill->id])
+        ->callAction(PayAction::class, data: ['amount' => $amount])
+        ->assertHasActionErrors(['amount' => 'gt']);
+
+    expect($bill->refresh()->payment_state)->toBe(PaymentState::NOT_PAID)
+        ->and((float) $bill->amount_residual)->toBe($residual)
+        ->and($bill->matchedPayments)->toHaveCount(0);
+})->with(['zero' => 0, 'negative' => -5000]);

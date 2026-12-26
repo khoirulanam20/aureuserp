@@ -27,6 +27,24 @@ return [
             ],
         ],
 
+        'reservation-warning' => [
+            'heading'     => 'Reserved Stock Warning',
+            'description' => 'This order uses components that are reserved for other documents. If you continue, those documents lose the quantities below.',
+
+            'form' => [
+                'component' => 'Component',
+                'quantity'  => 'Quantity Used',
+                'uom'       => 'Unit of Measure',
+                'document'  => 'Reserved For',
+            ],
+
+            'actions' => [
+                'continue' => [
+                    'label' => 'Continue',
+                ],
+            ],
+        ],
+
         'produced-warning' => [
             'heading'     => 'Produced is different than expected',
             'description' => 'The quantity produced is different than expected. Do you want to confirm the manufacturing order with the current quantity?',

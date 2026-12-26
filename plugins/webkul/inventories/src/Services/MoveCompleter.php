@@ -145,9 +145,11 @@ class MoveCompleter
     {
         $roundedToUom = float_round($line->qty, precisionRounding: $line->uom->rounding, roundingMethod: 'HALF-UP');
 
-        $roundedToDigits = float_round($line->qty, precisionDigits: 2, roundingMethod: 'HALF-UP');
+        $precision = $line->uom->quantityPrecision();
 
-        if (float_compare($roundedToUom, $roundedToDigits, precisionDigits: 2) !== 0) {
+        $roundedToPrecision = float_round($line->qty, precisionRounding: $precision, roundingMethod: 'HALF-UP');
+
+        if (float_compare($roundedToUom, $roundedToPrecision, precisionRounding: $precision) !== 0) {
             throw new \Exception(__('inventories::system.inventory-manager.validate.quantity-rounding-mismatch', [
                 'product' => $line->product->name,
                 'unit'    => $line->uom->name,

@@ -2,6 +2,15 @@
 
 namespace Webkul\Sale\Services;
 
+use Illuminate\Support\Collection;
+use Illuminate\Validation\ValidationException;
+use Webkul\Account\Enums\MoveState;
+use Webkul\Account\Enums\MoveType;
+use Webkul\Account\Facades\Account as AccountFacade;
+use Webkul\Account\Models\Move;
+use Webkul\Inventory\Enums\LocationType;
+use Webkul\Inventory\Enums\OperationState;
+use Webkul\PluginManager\Package;
 use Webkul\Sale\Enums\InvoiceStatus;
 use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Events\OrderCanceled;
@@ -10,6 +19,7 @@ use Webkul\Sale\Events\OrderDrafted;
 use Webkul\Sale\Events\OrderLocked;
 use Webkul\Sale\Events\OrderUnlocked;
 use Webkul\Sale\Models\Order;
+use Webkul\Sale\Models\OrderLine;
 use Webkul\Sale\Settings\QuotationAndOrderSettings;
 
 class OrderWorkflow
@@ -42,6 +52,8 @@ class OrderWorkflow
 
     public function confirm(Order $record): Order
     {
+        $this->assertHasQuantities($record);
+
         $record->update([
             'state'          => OrderState::SALE,
             'invoice_status' => InvoiceStatus::TO_INVOICE,
@@ -56,6 +68,36 @@ class OrderWorkflow
         OrderConfirmed::dispatch($record);
 
         return $record;
+    }
+
+    /**
+     * An order needs at least one product, and every product a quantity above zero: a negative one would move goods the wrong way.
+     */
+    protected function assertHasQuantities(Order $record): void
+    {
+        $lines = $record->lines()
+            ->with('product')
+            ->get()
+            ->filter(fn (OrderLine $line) => ! $line->display_type && ! $line->is_downpayment);
+
+        if ($lines->isEmpty()) {
+            throw ValidationException::withMessages(['lines' => __('sales::system.order.no-products')]);
+        }
+
+        $withoutQuantity = $lines->filter(fn (OrderLine $line) => (float) $line->product_qty <= 0);
+
+        if ($withoutQuantity->isEmpty()) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'lines' => __('sales::system.order.invalid-quantities', [
+                'products' => $withoutQuantity
+                    ->map(fn (OrderLine $line) => $line->product?->name ?? $line->name)
+                    ->unique()
+                    ->implode(', '),
+            ]),
+        ]);
     }
 
     public function backToQuotation(Order $record): Order
@@ -74,10 +116,16 @@ class OrderWorkflow
 
     public function cancel(Order $record, array $data = []): Order
     {
+        $this->assertCancelable($record);
+
         $record->update([
             'state'          => OrderState::CANCEL,
             'invoice_status' => InvoiceStatus::NO,
         ]);
+
+        $this->orderMoves($record)
+            ->where('state', MoveState::DRAFT)
+            ->each(fn (Move $move) => AccountFacade::cancelMove($move));
 
         if ($data !== []) {
             app(OrderMailer::class)->sendCancellation($record, $data);
@@ -90,5 +138,76 @@ class OrderWorkflow
         OrderCanceled::dispatch($record);
 
         return $record;
+    }
+
+    /**
+     * Goods still with the customer or a posted invoice without a credit note would be left behind by a cancelled order.
+     */
+    protected function assertCancelable(Order $record): void
+    {
+        $messages = [];
+
+        $deliveredLines = $record->lines()->with('product')->get()
+            ->filter(fn (OrderLine $line) => ! $line->display_type && (float) $line->qty_delivered > 0);
+
+        if ($deliveredLines->isNotEmpty()) {
+            $deliveries = $this->deliveryNames($record);
+
+            $messages[] = __('sales::system.order.cancel-delivered', [
+                'documents' => ($deliveries->isNotEmpty() ? $deliveries : $deliveredLines->map(fn (OrderLine $line) => $line->product?->name ?? $line->name)->unique())->implode(', '),
+            ]);
+        }
+
+        $invoices = $this->uncreditedInvoiceNames($record);
+
+        if ($invoices->isNotEmpty()) {
+            $messages[] = __('sales::system.order.cancel-invoiced', ['documents' => $invoices->implode(', ')]);
+        }
+
+        if ($messages !== []) {
+            throw ValidationException::withMessages(['order' => implode(' ', $messages)]);
+        }
+    }
+
+    protected function deliveryNames(Order $record): Collection
+    {
+        if (! Package::isPluginInstalled('inventories')) {
+            return collect();
+        }
+
+        return $record->operations()
+            ->withoutGlobalScopes()
+            ->where('state', OperationState::DONE)
+            ->whereHas('destinationLocation', fn ($query) => $query->where('type', LocationType::CUSTOMER))
+            ->pluck('name');
+    }
+
+    protected function uncreditedInvoiceNames(Order $record): Collection
+    {
+        $invoices = $this->orderMoves($record)
+            ->where('state', MoveState::POSTED)
+            ->where('move_type', MoveType::OUT_INVOICE);
+
+        $credited = Move::query()
+            ->withoutGlobalScopes()
+            ->whereIn('reversed_entry_id', $invoices->pluck('id'))
+            ->where('state', MoveState::POSTED)
+            ->get()
+            ->groupBy('reversed_entry_id')
+            ->map(fn (Collection $creditNotes) => $creditNotes->sum(fn (Move $creditNote) => abs((float) $creditNote->amount_total)));
+
+        return $invoices
+            ->filter(fn (Move $invoice) => round(abs((float) $invoice->amount_total) - ($credited[$invoice->id] ?? 0), 2) > 0
+                || ! $credited->has($invoice->id))
+            ->pluck('name')
+            ->values();
+    }
+
+    /**
+     * Read without ownership scopes: an invoice the user cannot open still stands in the way.
+     */
+    protected function orderMoves(Order $record): Collection
+    {
+        return $record->accountMoves()->withoutGlobalScopes()->get();
     }
 }

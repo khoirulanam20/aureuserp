@@ -1087,7 +1087,7 @@ class Order extends Model
         $finishedMoves = $this->finishedMoves()->get()->filter(fn ($move) => $move->product_id !== $this->product_id);
 
         foreach ($rawMoves->merge($finishedMoves) as $move) {
-            if ($move->manual_consumption && $move->is_picked) {
+            if ($move->is_picked && ($move->manual_consumption || $this->billOfMaterial?->uses_actual_quantity)) {
                 continue;
             }
 
@@ -1526,11 +1526,7 @@ class Order extends Model
             ? $this->rawMaterialMoves
             : $this->getMovesRawValues();
 
-        $ratio = $this->quantity_producing / $this->quantity;
-
-        if ($this->billOfMaterial->uses_actual_quantity) {
-            $ratio = min($ratio, 1);
-        }
+        $ratio = $this->billOfMaterial->uses_actual_quantity ? 1 : $this->quantity_producing / $this->quantity;
 
         $expectedQtyByProduct = [];
 
@@ -1591,19 +1587,9 @@ class Order extends Model
      */
     public function getComponentShortages(): array
     {
-        $pickedLines = $this->rawMaterialMoves()
-            ->with(['sourceLocation', 'product.uom', 'operationType', 'lines'])
-            ->get()
-            ->filter(fn (Move $move) => $move->is_picked
-                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
-            ->flatMap(fn (Move $move) => $move->lines
-                ->filter(fn (MoveLine $line) => $line->is_picked)
-                ->each(fn (MoveLine $line) => $line->setRelation('move', $move)))
-            ->reject(fn (MoveLine $line) => $line->move->bypassesReservation($line->sourceLocation));
-
         $shortages = [];
 
-        foreach ($pickedLines->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}") as $lines) {
+        foreach ($this->pickedComponentLines()->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}") as $lines) {
             $line = $lines->first();
 
             $product = $line->move->product;
@@ -1626,6 +1612,136 @@ class Order extends Model
         }
 
         return $shortages;
+    }
+
+    protected function pickedComponentLines(): Collection
+    {
+        return $this->rawMaterialMoves()
+            ->with(['sourceLocation', 'product.uom', 'operationType', 'lines'])
+            ->get()
+            ->filter(fn (Move $move) => $move->is_picked
+                && ! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
+            ->flatMap(fn (Move $move) => $move->lines
+                ->filter(fn (MoveLine $line) => $line->is_picked)
+                ->each(fn (MoveLine $line) => $line->setRelation('move', $move)))
+            ->reject(fn (MoveLine $line) => $line->move->bypassesReservation($line->sourceLocation));
+    }
+
+    /**
+     * Picked components that would come out of stock reserved for other documents, one row per document that loses its share.
+     * Quantities are in the product UoM.
+     *
+     * @return array<int, array{key: string, component: string, uom: string, quantity: float, document: string}>
+     */
+    public function getReservationConflicts(): array
+    {
+        $ownLineIds = MoveLine::query()
+            ->whereIn('move_id', $this->rawMaterialMoves()->pluck('id'))
+            ->pluck('id');
+
+        $conflicts = [];
+
+        foreach ($this->pickedComponentLines()->groupBy(fn (MoveLine $line) => "{$line->product_id}-{$line->source_location_id}-{$line->package_id}-{$line->lot_id}") as $lines) {
+            $line = $lines->first();
+
+            $product = $line->move->product;
+
+            $competing = $line->competingReservations($line->product_id, $line->source_location_id, $line->lot_id, $line->package_id, $ownLineIds);
+
+            if ($competing->isEmpty()) {
+                continue;
+            }
+
+            $onHand = (float) ProductQuantity::query()
+                ->where('product_id', $line->product_id)
+                ->where('location_id', $line->source_location_id)
+                ->where('package_id', $line->package_id)
+                ->where('lot_id', $line->lot_id)
+                ->sum('quantity');
+
+            $taken = min((float) $lines->sum('uom_qty'), $onHand) - max($onHand - (float) $competing->sum('uom_qty'), 0);
+
+            $documents = $this->reservationOwnerNames($competing);
+
+            foreach ($competing->sortBy('is_picked') as $reservation) {
+                if (float_compare($taken, 0, precisionRounding: $product->uom->rounding) <= 0) {
+                    break;
+                }
+
+                $quantity = min($taken, (float) $reservation->uom_qty);
+
+                $taken -= $quantity;
+
+                $document = $documents[$reservation->id];
+
+                $key = "{$line->product_id}-{$line->lot_id}-{$document}";
+
+                $conflicts[$key] = [
+                    'key'       => $key,
+                    'component' => $line->lot ? "{$product->name} ({$line->lot->name})" : $product->name,
+                    'uom'       => $product->uom->name,
+                    'quantity'  => ($conflicts[$key]['quantity'] ?? 0) + $quantity,
+                    'document'  => $document,
+                ];
+            }
+        }
+
+        return array_values($conflicts);
+    }
+
+    /**
+     * The names are read without ownership scopes, so the warning also names orders the user cannot open.
+     *
+     * @return array<int, string>
+     */
+    protected function reservationOwnerNames(Collection $reservations): array
+    {
+        $orderIds = Move::query()
+            ->withoutGlobalScopes()
+            ->whereKey($reservations->pluck('move_id')->unique()->all())
+            ->pluck('raw_material_order_id', 'id');
+
+        $orderNames = static::query()->withoutGlobalScopes()->whereKey($orderIds->filter()->unique()->all())->pluck('name', 'id');
+
+        $operationNames = Operation::query()
+            ->withoutGlobalScopes()
+            ->whereKey($reservations->pluck('operation_id')->filter()->unique()->all())
+            ->pluck('name', 'id');
+
+        return $reservations
+            ->mapWithKeys(fn ($reservation) => [
+                $reservation->id => $orderNames[$orderIds[$reservation->move_id] ?? null]
+                    ?? $operationNames[$reservation->operation_id]
+                    ?? $reservation->reference
+                    ?? "#{$reservation->move_id}",
+            ])
+            ->all();
+    }
+
+    /**
+     * Conflicts that take more than the user was shown.
+     *
+     * @param  array<string, float>  $acknowledged  Quantity shown per conflict key.
+     * @return array<int, array{key: string, component: string, uom: string, quantity: float, document: string}>
+     */
+    public function getUnacknowledgedReservationConflicts(array $acknowledged): array
+    {
+        return array_values(array_filter(
+            $this->getReservationConflicts(),
+            fn (array $conflict): bool => float_compare($conflict['quantity'], (float) ($acknowledged[$conflict['key']] ?? 0), precisionDigits: 4) > 0
+        ));
+    }
+
+    public function describeReservationConflicts(array $conflicts): string
+    {
+        return collect($conflicts)
+            ->map(fn (array $conflict) => __('manufacturing::system.order.reserved-component-item', [
+                'component' => $conflict['component'],
+                'quantity'  => Number::format($conflict['quantity'], maxPrecision: 4),
+                'uom'       => $conflict['uom'],
+                'document'  => $conflict['document'],
+            ]))
+            ->implode(', ');
     }
 
     /**
@@ -1666,8 +1782,7 @@ class Order extends Model
 
     /**
      * Weighed output (main product plus by-products) may not exceed the components consumed.
-     * Components not picked yet count with their weighed quantity. Scaling down to a partial output rounds every line,
-     * so only then a rounding step per line is allowed.
+     * Components not picked yet count with their weighed quantity.
      *
      * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs, as the form rule for the planned quantity does.
      */
@@ -1684,19 +1799,11 @@ class Order extends Model
             ->reject(fn (Move $move) => $move->state === MoveState::CANCELED)
             ->sum(fn (Move $move) => (float) ($move->is_picked ? $move->quantity : $move->product_uom_qty));
 
-        $components = $this->rawMaterialMoves()->get();
+        $input = $total($this->rawMaterialMoves()->get());
 
-        $byproducts = $this->finishedMoves()->whereNotNull('byproduct_id')->get();
+        $output = (float) $this->quantity_producing + $total($this->finishedMoves()->whereNotNull('byproduct_id')->get());
 
-        $input = $total($components);
-
-        $output = (float) $this->quantity_producing + $total($byproducts);
-
-        $tolerance = $this->quantity_producing < $this->quantity
-            ? $this->uom->rounding * ($components->count() + $byproducts->count())
-            : 0;
-
-        if (round($output - $input - $tolerance, 4) <= 0) {
+        if (round($output - $input, 4) <= 0) {
             return;
         }
 

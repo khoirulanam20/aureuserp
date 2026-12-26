@@ -63,9 +63,9 @@ class OrderCalculator
 
         $line->technical_price_unit = $line->price_unit;
 
-        $line->price_reduce_taxexcl = $line->product_uom_qty ? round($line->price_subtotal / $line->product_uom_qty, 4) : 0.0;
+        $line->price_reduce_taxexcl = (float) $line->product_uom_qty ? round($line->price_subtotal / $line->product_uom_qty, 4) : 0.0;
 
-        $line->price_reduce_taxinc = $line->product_uom_qty ? round($line->price_total / $line->product_uom_qty, 4) : 0.0;
+        $line->price_reduce_taxinc = (float) $line->product_uom_qty ? round($line->price_total / $line->product_uom_qty, 4) : 0.0;
 
         $line->state = $line->order->state;
 
@@ -75,9 +75,9 @@ class OrderCalculator
 
         $line = $this->refreshQtyInvoiced($line);
 
-        $line = $this->refreshUntaxedAmountToInvoice($line);
-
         $line = $this->refreshUntaxedAmountInvoiced($line);
+
+        $line = $this->refreshUntaxedAmountToInvoice($line);
 
         $line->save();
 
@@ -170,7 +170,7 @@ class OrderCalculator
         }
 
         $line->qty_to_invoice = $this->invoicePolicyFor($line) === InvoicePolicy::ORDER->value
-            ? $line->product_uom_qty - $line->qty_invoiced
+            ? $line->product_qty - $line->qty_invoiced
             : $line->qty_delivered - $line->qty_invoiced;
 
         return $line;
@@ -272,8 +272,8 @@ class OrderCalculator
     protected function orderPolicyInvoiceStatus(OrderLine $line): InvoiceStatus
     {
         return match (true) {
-            $line->qty_invoiced >= $line->product_uom_qty  => InvoiceStatus::INVOICED,
-            $line->qty_delivered > $line->product_uom_qty  => InvoiceStatus::UP_SELLING,
+            $line->qty_invoiced >= $line->product_qty      => InvoiceStatus::INVOICED,
+            $line->qty_delivered > $line->product_qty      => InvoiceStatus::UP_SELLING,
             default                                        => InvoiceStatus::TO_INVOICE,
         };
     }
@@ -281,9 +281,9 @@ class OrderCalculator
     protected function deliveryPolicyInvoiceStatus(OrderLine $line): InvoiceStatus
     {
         return match (true) {
-            $line->qty_invoiced >= $line->product_uom_qty => InvoiceStatus::INVOICED,
+            $line->qty_invoiced >= $line->product_qty => InvoiceStatus::INVOICED,
             $line->qty_to_invoice != 0
-                || $line->qty_delivered == $line->product_uom_qty => InvoiceStatus::TO_INVOICE,
+                || $line->qty_delivered == $line->product_qty     => InvoiceStatus::TO_INVOICE,
             default                                               => InvoiceStatus::NO,
         };
     }
@@ -296,9 +296,9 @@ class OrderCalculator
             return $line;
         }
 
-        $quantity = $line->product->invoice_policy === InvoicePolicy::DELIVERY->value
+        $quantity = $this->invoicePolicyFor($line) === InvoicePolicy::DELIVERY->value
             ? $line->qty_delivered
-            : $line->product_uom_qty;
+            : $line->product_qty;
 
         $priceReduce = $line->price_unit * (1 - (($line->discount ?? 0.0) / 100.0));
 
@@ -320,9 +320,9 @@ class OrderCalculator
             }
 
             if ($accountMoveLine->move->move_type === AccountEnums\MoveType::OUT_INVOICE) {
-                $amountInvoiced += $line->price_subtotal;
+                $amountInvoiced += $accountMoveLine->price_subtotal;
             } elseif ($accountMoveLine->move->move_type === AccountEnums\MoveType::OUT_REFUND) {
-                $amountInvoiced -= $line->price_subtotal;
+                $amountInvoiced -= $accountMoveLine->price_subtotal;
             }
         }
 

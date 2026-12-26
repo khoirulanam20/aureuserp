@@ -27,7 +27,8 @@ return [
         ],
 
         'return' => [
-            'origin' => 'Retour de :operation_name',
+            'origin'             => 'Retour de :operation_name',
+            'exceeds-returnable' => 'Seuls :quantity :uom de :product peuvent encore être retournés.',
         ],
     ],
 

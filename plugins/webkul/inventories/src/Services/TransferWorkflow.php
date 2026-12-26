@@ -110,7 +110,14 @@ class TransferWorkflow
         $sourceMoves = Move::query()
             ->whereIn('id', array_keys($moveQuantities))
             ->where('operation_id', $operation->id)
+            ->lockForUpdate()
             ->get();
+
+        foreach ($sourceMoves as $move) {
+            $entry = $moveQuantities[$move->id];
+
+            app(TransferValidator::class)->assertReturnable($move, (float) (is_array($entry) ? ($entry['quantity'] ?? 0) : $entry));
+        }
 
         foreach ($sourceMoves as $move) {
             app(MoveReserver::class)->release(

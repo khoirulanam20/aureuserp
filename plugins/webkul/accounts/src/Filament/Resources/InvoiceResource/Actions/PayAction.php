@@ -229,6 +229,8 @@ class PayAction extends Action
                                         ->label(__('accounts::filament/resources/invoice/actions/pay-action.form.fields.amount'))
                                         ->prefix(fn ($record) => $record->currency->symbol ?? '')
                                         ->default($paymentRegister->amount)
+                                        ->numeric()
+                                        ->rule('gt:0')
                                         ->required()
                                         ->live(onBlur: true)
                                         ->afterStateUpdated(function (Set $set, $state) use ($paymentRegister) {

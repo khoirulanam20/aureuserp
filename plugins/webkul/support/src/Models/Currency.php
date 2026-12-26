@@ -103,9 +103,34 @@ class Currency extends Model
         return $toRate / $fromRate;
     }
 
+    /**
+     * Without a rate the conversion silently counts 1:1. Only the base currency may go without one, because the other
+     * rates are stated against it.
+     */
+    public function hasConversionRate(self $fromCurrency, self $toCurrency, ?Company $company = null, ?string $date = null): bool
+    {
+        if ($fromCurrency->id === $toCurrency->id) {
+            return true;
+        }
+
+        $company ??= current_company();
+
+        $date ??= now()->toDateString();
+
+        return $this->findRate($toCurrency, $company, $date) > 0
+            || ($toCurrency->id === default_currency_id() && $this->findRate($fromCurrency, $company, $date) > 0);
+    }
+
     protected function resolveRate(self $currency, ?Company $company, string $date): float
     {
-        $rate = $currency->rates()
+        $rate = $this->findRate($currency, $company, $date);
+
+        return $rate > 0 ? (float) $rate : 1.0;
+    }
+
+    protected function findRate(self $currency, ?Company $company, string $date): ?string
+    {
+        return $currency->rates()
             ->where(function ($query) use ($company) {
                 $query->whereNull('company_id');
 
@@ -116,8 +141,6 @@ class Currency extends Model
             ->whereDate('name', '<=', $date)
             ->orderByDesc('name')
             ->value('rate');
-
-        return $rate > 0 ? (float) $rate : 1.0;
     }
 
     public function round(float $amount): float

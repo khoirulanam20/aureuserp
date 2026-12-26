@@ -129,3 +129,20 @@ it('registers a full payment and marks the refund paid through the action', func
 
     expect($refund->refresh()->payment_state)->toBe(PaymentState::PAID);
 });
+
+it('refuses to pay a refund with an amount that is not above zero', function (float $amount) {
+    FilamentHelper::actingAs(['view_any_account_refund', 'update_account_refund']);
+
+    AccountHelper::bankJournal();
+
+    $refund = postedRefundRecord();
+    $residual = (float) $refund->amount_residual;
+
+    Livewire::test(EditRefund::class, ['record' => $refund->id])
+        ->callAction(PayAction::class, data: ['amount' => $amount])
+        ->assertHasActionErrors(['amount' => 'gt']);
+
+    expect($refund->refresh()->payment_state)->toBe(PaymentState::NOT_PAID)
+        ->and((float) $refund->amount_residual)->toBe($residual)
+        ->and($refund->matchedPayments)->toHaveCount(0);
+})->with(['zero' => 0, 'negative' => -5000]);

@@ -73,7 +73,7 @@ function makeInvoiceLinePayload(array $overrides = []): array
 
 function invoicePayload(int $lineCount = 1, array $overrides = []): array
 {
-    $currency = Currency::first() ?? Currency::factory()->create();
+    $currency = current_company()?->currency ?? Currency::factory()->create();
     $company = Company::factory()->create(['currency_id' => $currency->id]);
     $partner = Partner::factory()->withAccounts()->create();
     $journal = Journal::factory()->sale()->create(['currency_id' => $currency->id, 'company_id' => $company->id]);

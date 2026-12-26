@@ -8,6 +8,7 @@ use Webkul\Inventory\Enums\ProcureMethod;
 use Webkul\Inventory\Enums\ReservationMethod;
 use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Operation;
+use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../Helpers/InventoryHelper.php';
@@ -400,6 +401,20 @@ it('creates a backorder for the unpicked remainder', function () {
     expect(InventoryHelper::onHand($this->product, $this->stock))->toBe(4.0)
         ->and(InventoryHelper::reserved($this->product, $this->stock))->toBe(4.0);
 });
+
+it('splits a weight of three decimals without losing any of it', function (float $picked) {
+    $kg = UOM::query()->where('name', 'kg')->firstOrFail();
+    $product = InventoryHelper::product(['uom_id' => $kg->id, 'uom_po_id' => $kg->id]);
+
+    $operation = validatedOneStepDelivery($this->warehouse, $product, 10, 1.375, $picked);
+
+    $backorder = InventoryHelper::backorderOf($operation);
+
+    expect($backorder)->not->toBeNull()
+        ->and((float) $operation->moves->first()->quantity)->toEqualWithDelta($picked, 0.00001)
+        ->and((float) $backorder->moves->first()->product_uom_qty)->toEqualWithDelta(1.375 - $picked, 0.00001)
+        ->and(InventoryHelper::onHand($product, $this->stock))->toEqualWithDelta(10 - $picked, 0.00001);
+})->with([0.125, 0.0125, 1.372]);
 
 it('creates a backorder of a backorder when the remainder is again partially picked', function () {
     $operation = validatedOneStepDelivery($this->warehouse, $this->product, 10, 10, 6);
@@ -1052,4 +1067,51 @@ it('throws when only part of a source package is moved while keeping the same re
 
     expect(fn () => Inventory::completeTransfer($operation->refresh()))
         ->toThrow(Exception::class, __('inventories::filament/clusters/operations/actions/validate.notification.warning.partial-package.body'));
+});
+
+it('refuses to return more than is left to return', function () {
+    $operation = validatedOneStepDelivery($this->warehouse, $this->product, 200, 50);
+    $move = $operation->moves->first();
+
+    expect(fn () => Inventory::createReturn($operation, [$move->id => 80]))
+        ->toThrow(Exception::class, 'Only 50 Units of '.$this->product->name.' can still be returned.')
+        ->and($operation->returns()->count())->toBe(0);
+
+    $first = Inventory::createReturn($operation, [$move->id => 30]);
+
+    expect(fn () => Inventory::createReturn($operation->refresh(), [$move->id => ['quantity' => 30, 'to_refund' => false]]))
+        ->toThrow(Exception::class, 'Only 20 Units');
+
+    Inventory::cancelTransfer($first->refresh());
+
+    Inventory::completeTransfer(Inventory::createReturn($operation->refresh(), [$move->id => 30])->refresh());
+    Inventory::completeTransfer(Inventory::createReturn($operation->refresh(), [$move->id => 20])->refresh());
+
+    expect($move->refresh()->returnableQuantity())->toBe(0.0)
+        ->and(InventoryHelper::onHand($this->product, $this->stock))->toBe(200.0);
+});
+
+it('refuses to validate a return raised above the delivered quantity', function () {
+    $operation = validatedOneStepDelivery($this->warehouse, $this->product, 200, 50);
+
+    $return = Inventory::createReturn($operation, [$operation->moves->first()->id => 50])->refresh();
+
+    InventoryHelper::pick($return->moves->first(), 80);
+
+    expect(fn () => Inventory::completeTransfer($return->refresh()))
+        ->toThrow(Exception::class, 'Only 50 Units of '.$this->product->name.' can still be returned.')
+        ->and($return->refresh()->state)->not->toBe(OperationState::DONE)
+        ->and(InventoryHelper::onHand($this->product, $this->stock))->toBe(150.0);
+});
+
+it('completes a return in parts', function () {
+    $operation = validatedOneStepDelivery($this->warehouse, $this->product, 200, 50);
+
+    $return = Inventory::createReturn($operation, [$operation->moves->first()->id => 50])->refresh();
+
+    InventoryHelper::pick($return->moves->first(), 30);
+    Inventory::completeTransfer($return->refresh());
+    Inventory::completeTransfer(InventoryHelper::backorderOf($return->refresh()));
+
+    expect(InventoryHelper::onHand($this->product, $this->stock))->toBe(200.0);
 });
