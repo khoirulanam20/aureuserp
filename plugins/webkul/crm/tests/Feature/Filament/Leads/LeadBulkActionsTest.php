@@ -9,6 +9,8 @@ use Webkul\Crm\Mail\LeadMessageMail;
 use Webkul\Crm\Models\Lead;
 use Webkul\Crm\Models\LostReason;
 
+require_once __DIR__.'/../../../Helpers/CRMHelper.php';
+
 it('soft-deletes and restores the selected leads with the core bulk actions', function () {
     CRMHelper::actingAsCRMUser(['lead']);
 

@@ -5,6 +5,8 @@ use Webkul\Crm\Enums\ViewLayout;
 use Webkul\Crm\Filament\Clusters\Sales\Resources\OpportunityResource\Pages\ListOpportunities;
 use Webkul\Crm\Models\Stage;
 
+require_once __DIR__.'/../../../Helpers/CRMHelper.php';
+
 it('switches the pipeline between kanban, list and graph without leaving the page', function () {
     CRMHelper::actingAsCRMUser(['opportunity']);
 
