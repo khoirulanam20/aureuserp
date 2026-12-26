@@ -1526,6 +1526,43 @@ Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagia
 
 ---
 
+## 24. ERP-131 — Tanggal mundur 7 jam saat kirim sebagian
+
+**Modul:** Inventory → Operations → Deliveries / Receipts
+**Tanggal:** 2026-12-26
+
+### 24.1 Penyebab
+
+`Move::split()` menyalin move lewat `toArray()`, yang mengubah tanggal ke format JSON (UTC). Nilai itu lalu disimpan sebagai jam lokal, sehingga mundur 7 jam di `Asia/Jakarta` setiap kali dipecah. Sekarang nilai asli disalin lewat `getAttributes()`.
+
+### 24.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| Scheduled At di transfer asal dan backorder | Mundur 7 jam tiap pemecahan | Tetap |
+| `reservation_date` di move pecahan | Mundur satu hari | Tetap |
+| Receipt sebagian | Sama bermasalahnya | Tetap |
+
+### 24.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/inventories/src/Models/Move.php` | `split()` memakai `getAttributes()` |
+| `plugins/webkul/inventories/tests/Feature/Workflows/BackorderDatesTest.php` | **Baru**: delivery dan receipt, dua kali sebagian, zona waktu `Asia/Jakarta` |
+
+### 24.4 Pengujian manual
+
+1. Pastikan `APP_TIMEZONE=Asia/Jakarta`.
+2. Buka delivery **Ready** yang quantity-nya kurang dari permintaan, catat **Scheduled At** di tab **Additional Information**.
+3. **Validate**, lalu **Confirm** untuk membuat backorder.
+4. **Scheduled At** di delivery asal dan backorder sama dengan catatan. Ulangi sekali lagi dari backorder, dan coba juga di receipt.
+
+### 24.5 Batasan
+
+Data lama yang tanggalnya sudah terlanjur mundur tidak diperbaiki otomatis.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).
