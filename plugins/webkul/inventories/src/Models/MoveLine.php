@@ -212,6 +212,29 @@ class MoveLine extends Model
         });
     }
 
+    /**
+     * The part of this reservation no stock is behind, in the unit of the product. Lines created earlier are served first.
+     */
+    public function unbackedQuantity(): float
+    {
+        $stocks = ProductQuantity::findFor($this->product, $this->sourceLocation, $this->lot, $this->package, strict: true);
+
+        if ($this->lot_id && $stocks->contains('lot_id', $this->lot_id)) {
+            $stocks = $stocks->where('lot_id', $this->lot_id);
+        }
+
+        $reserved = (float) static::query()
+            ->where('product_id', $this->product_id)
+            ->where('source_location_id', $this->source_location_id)
+            ->where('lot_id', $this->lot_id)
+            ->where('package_id', $this->package_id)
+            ->whereNotIn('state', [MoveState::DONE, MoveState::CANCELED])
+            ->where('id', '<=', $this->id)
+            ->sum('uom_qty');
+
+        return min((float) $this->uom_qty, max($reserved - (float) $stocks->sum('quantity'), 0.0));
+    }
+
     protected function refreshMove(): void
     {
         $this->move->computeQuantity();

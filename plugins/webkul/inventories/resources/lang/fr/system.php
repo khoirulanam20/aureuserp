@@ -51,6 +51,7 @@ return [
         'split-done-or-cancel'       => 'Vous ne pouvez pas diviser un mouvement de stock défini sur \'Terminé\' ou \'Annulé\'.',
         'split-draft'                => 'Vous ne pouvez pas diviser un mouvement à l\'état brouillon. Il doit d\'abord être confirmé.',
         'serial-already-assigned'    => 'Le numéro de série a déjà été attribué au produit : :product, Numéro de série : :serial_number',
+        'exceeds-available-stock'    => 'Seuls :quantity :uom de :product sont disponibles pour la livraison.',
 
         'cross-company' => [
             'title' => 'Transfert inter-société non autorisé',

@@ -51,6 +51,7 @@ return [
         'split-done-or-cancel'       => 'No se puede dividir un movimiento de existencias que se ha marcado como \'Hecho\' o \'Cancelado\'.',
         'split-draft'                => 'No se puede dividir un movimiento en borrador. Primero debe confirmarse.',
         'serial-already-assigned'    => 'El número de serie ya se ha asignado al producto: :product, número de serie: :serial_number',
+        'exceeds-available-stock'    => 'Solo hay :quantity :uom de :product disponibles para entregar.',
 
         'cross-company' => [
             'title' => 'Transferencia entre empresas no permitida',

@@ -219,3 +219,20 @@ it('refuses to open a receipt owned by another company', function () {
     Livewire::test(ViewReceipt::class, ['record' => $receipt->id])
         ->assertNotFound();
 });
+
+it('saves a receipt quantity above the demand without any stock', function () {
+    FilamentHelper::actingAs(['view_any_inventory_receipt', 'update_inventory_receipt']);
+
+    $receipt = InventoryHelper::receipt(InventoryHelper::warehouse(), [[InventoryHelper::product(), 5]]);
+
+    Inventory::confirmTransfer($receipt);
+
+    $move = $receipt->refresh()->moves->first();
+
+    Livewire::test(EditReceipt::class, ['record' => $receipt->id])
+        ->set("data.moves.record-{$move->id}.quantity", 8)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $move->refresh()->quantity)->toBe(8.0);
+});

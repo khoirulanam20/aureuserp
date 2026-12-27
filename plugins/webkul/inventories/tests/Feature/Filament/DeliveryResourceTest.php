@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -11,7 +12,9 @@ use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pag
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\EditDelivery;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\ListDeliveries;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\DeliveryResource\Pages\ViewDelivery;
+use Webkul\Inventory\Models\MoveLine;
 use Webkul\Inventory\Models\OperationType;
+use Webkul\Inventory\Models\ProductQuantity;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
 
@@ -322,3 +325,279 @@ it('rejects a return above the delivered quantity in the dialog', function (bool
 
     expect((float) $delivery->returns()->sole()->moves->sole()->product_uom_qty)->toBe(50.0);
 })->with(['without lot' => false, 'with lot' => true]);
+
+function reservedDelivery($warehouse, array $lines)
+{
+    $delivery = InventoryHelper::delivery($warehouse, $lines);
+
+    Inventory::confirmTransfer($delivery);
+
+    Inventory::reserveTransfer($delivery->refresh());
+
+    return $delivery->refresh();
+}
+
+function editDeliveryPage($delivery)
+{
+    FilamentHelper::actingAs(['view_any_inventory_delivery', 'update_inventory_delivery']);
+
+    return Livewire::test(EditDelivery::class, ['record' => $delivery->id])->assertOk();
+}
+
+function deliveryQuantityField($move): string
+{
+    return "moves.record-{$move->id}.quantity";
+}
+
+function deliveryStockSnapshot($delivery, array $products): array
+{
+    $productIds = collect($products)->pluck('id');
+
+    return [
+        DB::table('inventories_moves')->where('operation_id', $delivery->id)->orderBy('id')->get(['id', 'quantity', 'state'])->toArray(),
+        MoveLine::where('operation_id', $delivery->id)->orderBy('id')->toBase()->get(['id', 'qty', 'uom_qty', 'lot_id', 'source_location_id'])->toArray(),
+        ProductQuantity::whereIn('product_id', $productIds)->orderBy('id')->toBase()->get(['id', 'quantity', 'reserved_quantity', 'lot_id', 'location_id'])->toArray(),
+    ];
+}
+
+function notEnoughStockMessage($product, string $quantity, ?string $uom = null): string
+{
+    return __('inventories::system.move.exceeds-available-stock', [
+        'quantity' => $quantity,
+        'uom'      => $uom ?? $product->uom->name,
+        'product'  => $product->name,
+    ]);
+}
+
+it('refuses to save a delivery quantity above the available stock', function (bool $tracked) {
+    $product = $tracked ? InventoryHelper::lotTrackedProduct() : $this->product;
+
+    InventoryHelper::stockUp($product, $this->stock, 10, $tracked ? InventoryHelper::lot($product, 'LOT-A')->id : null);
+
+    $delivery = reservedDelivery($this->warehouse, [[$product, 50]]);
+    $move = $delivery->moves->first();
+
+    expect((float) $move->quantity)->toBe(10.0);
+
+    $before = deliveryStockSnapshot($delivery, [$product]);
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 50)
+        ->call('save')
+        ->assertHasFormErrors([deliveryQuantityField($move)])
+        ->assertSee(notEnoughStockMessage($product, '10'));
+
+    expect(deliveryStockSnapshot($delivery, [$product]))->toEqual($before);
+})->with(['without lot' => false, 'with lot' => true]);
+
+it('saves a delivery quantity up to the available stock', function () {
+    $product = InventoryHelper::lotTrackedProduct();
+    $lotA = InventoryHelper::lot($product, 'LOT-A');
+    $lotB = InventoryHelper::lot($product, 'LOT-B');
+
+    InventoryHelper::stockUp($product, $this->stock, 10, $lotA->id);
+
+    $delivery = reservedDelivery($this->warehouse, [[$product, 50]]);
+    $move = $delivery->moves->first();
+
+    InventoryHelper::stockUp($product, $this->stock, 40, $lotB->id);
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 50)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $move->refresh()->quantity)->toBe(50.0)
+        ->and((float) InventoryHelper::quantOf($product, $this->stock, $lotA->id)->reserved_quantity)->toBe(10.0)
+        ->and((float) InventoryHelper::quantOf($product, $this->stock, $lotB->id)->reserved_quantity)->toBe(40.0)
+        ->and(ProductQuantity::where('product_id', $product->id)->whereNull('lot_id')->exists())->toBeFalse();
+});
+
+it('saves a lowered delivery quantity and still creates the backorder', function () {
+    InventoryHelper::stockUp($this->product, $this->stock, 10);
+
+    $delivery = reservedDelivery($this->warehouse, [[$this->product, 50]]);
+    $move = $delivery->moves->first();
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 6)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    Inventory::completeTransfer($delivery->refresh());
+
+    expect((float) InventoryHelper::backorderOf($delivery->refresh())->moves->first()->product_uom_qty)->toBe(44.0)
+        ->and(InventoryHelper::onHand($this->product, $this->stock))->toBe(4.0);
+});
+
+it('does not let a delivery take stock reserved by another delivery', function () {
+    InventoryHelper::stockUp($this->product, $this->stock, 10);
+
+    reservedDelivery($this->warehouse, [[$this->product, 7]]);
+
+    $delivery = reservedDelivery($this->warehouse, [[$this->product, 5]]);
+    $move = $delivery->moves->first();
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 5)
+        ->call('save')
+        ->assertHasFormErrors([deliveryQuantityField($move)])
+        ->assertSee(notEnoughStockMessage($this->product, '3'));
+});
+
+it('compares the delivery quantity in the unit of the line', function () {
+    InventoryHelper::stockUp($this->product, $this->stock, 24);
+
+    $dozens = InventoryHelper::dozensUom();
+    $delivery = reservedDelivery($this->warehouse, [[$this->product, 1, $dozens]]);
+    $move = $delivery->moves->first();
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 3)
+        ->call('save')
+        ->assertHasFormErrors([deliveryQuantityField($move)])
+        ->assertSee(notEnoughStockMessage($this->product, '2', $dozens->name))
+        ->set('data.'.deliveryQuantityField($move), 2)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect(InventoryHelper::reserved($this->product, $this->stock))->toBe(24.0);
+});
+
+it('refuses detailed lines above the stock and keeps the dialog usable', function () {
+    $product = InventoryHelper::lotTrackedProduct();
+
+    InventoryHelper::trackLots($this->warehouse->outType);
+    InventoryHelper::enableLocations();
+    InventoryHelper::stockUp($product, $this->stock, 10, InventoryHelper::lot($product, 'LOT-A')->id);
+
+    $delivery = reservedDelivery($this->warehouse, [[$product, 50]]);
+    $move = $delivery->moves->first();
+    $line = $move->lines->first();
+    $before = deliveryStockSnapshot($delivery, [$product]);
+
+    $page = editDeliveryPage($delivery)
+        ->mountAction(TestAction::make('manageLines')->schemaComponent(deliveryQuantityField($move)))
+        ->set("mountedActions.0.data.lines.record-{$line->id}.qty", 50)
+        ->callMountedAction()
+        ->assertHasErrors(['mountedActions.0.data.lines']);
+
+    expect(implode($page->effects['partials'] ?? []))->toContain(e(notEnoughStockMessage($product, '10')));
+
+    expect(deliveryStockSnapshot($delivery, [$product]))->toEqual($before);
+
+    $page->set("mountedActions.0.data.lines.record-{$line->id}.qty", 8)
+        ->callMountedAction();
+
+    expect((float) $move->refresh()->quantity)->toBe(8.0)
+        ->and(InventoryHelper::reserved($product, $this->stock))->toBe(8.0);
+});
+
+/**
+ * A delivery saved before the stock limit existed: 10 in stock, and a line that reserves 40 more without any stock.
+ */
+function overReservedDelivery($warehouse, $product, array $stockPerLot)
+{
+    foreach ($stockPerLot as $lot => $quantity) {
+        InventoryHelper::stockUp($product, $warehouse->lotStockLocation, $quantity, $lot ? InventoryHelper::lot($product, $lot)->id : null);
+    }
+
+    $delivery = reservedDelivery($warehouse, [[$product, 50]]);
+
+    $delivery->moves->first()->lines->first()->replicate()->fill(['lot_id' => null, 'qty' => 40, 'uom_qty' => 40])->save();
+
+    return $delivery->refresh();
+}
+
+it('refuses a quantity above the stock on a delivery that was already saved above it', function (bool $tracked) {
+    $product = $tracked ? InventoryHelper::lotTrackedProduct() : $this->product;
+
+    $delivery = overReservedDelivery($this->warehouse, $product, $tracked ? ['LOT-A' => 6, 'LOT-B' => 4] : ['' => 10]);
+    $move = $delivery->moves->first();
+
+    expect((float) $move->quantity)->toBe(50.0);
+
+    $before = deliveryStockSnapshot($delivery, [$product]);
+
+    $page = editDeliveryPage($delivery);
+
+    foreach ([50, 11] as $quantity) {
+        $page->set('data.'.deliveryQuantityField($move), $quantity)
+            ->call('save')
+            ->assertHasFormErrors([deliveryQuantityField($move)])
+            ->assertSee(notEnoughStockMessage($product, '10'));
+
+        expect(deliveryStockSnapshot($delivery, [$product]))->toEqual($before);
+    }
+
+    $page->set('data.'.deliveryQuantityField($move), 10)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect((float) $move->refresh()->quantity)->toBe(10.0)
+        ->and(InventoryHelper::reserved($product, $this->stock))->toBe(10.0)
+        ->and($move->lines->sum('qty'))->toEqual(10)
+        ->and($move->lines->whereNull('lot_id')->count())->toBe($tracked ? 0 : 1);
+})->with(['without lot' => false, 'with lots' => true]);
+
+it('releases the reservation without stock first, even when its line is older than the lots', function () {
+    $product = InventoryHelper::lotTrackedProduct();
+
+    $delivery = overReservedDelivery($this->warehouse, $product, ['LOT-A' => 6]);
+    $move = $delivery->moves->first();
+
+    $lotB = InventoryHelper::lot($product, 'LOT-B');
+    InventoryHelper::stockUp($product, $this->stock, 4, $lotB->id);
+    $move->lines->first()->replicate()->fill(['lot_id' => $lotB->id, 'qty' => 4, 'uom_qty' => 4])->save();
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 10)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($move->refresh()->lines->sortBy('id')->map(fn ($line) => [$line->lot?->name, (float) $line->qty])->values()->all())
+        ->toBe([['LOT-A', 6.0], ['LOT-B', 4.0]]);
+});
+
+it('still saves a delivery whose stock another delivery reserved too much of', function () {
+    InventoryHelper::stockUp($this->product, $this->stock, 10);
+
+    $delivery = reservedDelivery($this->warehouse, [[$this->product, 7]]);
+    $move = $delivery->moves->first();
+
+    $other = reservedDelivery($this->warehouse, [[$this->product, 50]]);
+    $other->moves->first()->lines->first()->replicate()->fill(['qty' => 40, 'uom_qty' => 40])->save();
+
+    editDeliveryPage($delivery)
+        ->set('data.'.deliveryQuantityField($move), 7)
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    editDeliveryPage($other)
+        ->set('data.'.deliveryQuantityField($other->moves->first()), 4)
+        ->call('save')
+        ->assertHasFormErrors([deliveryQuantityField($other->moves->first())])
+        ->assertSee(notEnoughStockMessage($this->product, '3'));
+});
+
+it('shows the real stock in the dialog of a delivery that was already saved above it', function () {
+    $product = InventoryHelper::lotTrackedProduct();
+
+    InventoryHelper::trackLots($this->warehouse->outType);
+    InventoryHelper::enableLocations();
+
+    $delivery = overReservedDelivery($this->warehouse, $product, ['LOT-A' => 6, 'LOT-B' => 4]);
+    $move = $delivery->moves->first();
+    $lotLine = $move->lines->whereNotNull('lot_id')->first();
+    $before = deliveryStockSnapshot($delivery, [$product]);
+
+    $page = editDeliveryPage($delivery)
+        ->mountAction(TestAction::make('manageLines')->schemaComponent(deliveryQuantityField($move)))
+        ->set("mountedActions.0.data.lines.record-{$lotLine->id}.qty", 9)
+        ->callMountedAction()
+        ->assertHasErrors(['mountedActions.0.data.lines']);
+
+    expect(implode($page->effects['partials'] ?? []))->toContain(e(notEnoughStockMessage($product, '10')));
+
+    expect(deliveryStockSnapshot($delivery, [$product]))->toEqual($before);
+});

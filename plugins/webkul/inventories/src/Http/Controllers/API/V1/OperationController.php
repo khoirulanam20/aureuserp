@@ -20,6 +20,7 @@ use Webkul\Inventory\Models\Move;
 use Webkul\Inventory\Models\Operation;
 use Webkul\Inventory\Models\OperationType;
 use Webkul\Inventory\Models\Product;
+use Webkul\Inventory\Services\TransferValidator;
 use Webkul\Support\Models\UOM;
 
 class OperationController extends Controller
@@ -251,6 +252,8 @@ class OperationController extends Controller
             }
 
             if ($movesData !== null) {
+                $this->ensureMovesWithinStock($operation->fresh(), $movesData);
+
                 $this->syncMoves($operation->fresh(), $movesData);
             }
 
@@ -317,6 +320,31 @@ class OperationController extends Controller
         $moves = Arr::pull($data, 'moves');
 
         return [$data, $moves];
+    }
+
+    protected function ensureMovesWithinStock(Operation $operation, array $movesData): void
+    {
+        $moves = $operation->moves->keyBy('id');
+
+        $requests = [];
+
+        foreach ($movesData as $index => $moveData) {
+            $move = $moves->get($moveData['id'] ?? null);
+
+            if (! $move || ! isset($moveData['quantity'])) {
+                continue;
+            }
+
+            $requests["moves.{$index}.quantity"] = [
+                'move'     => $move,
+                'quantity' => (float) $moveData['quantity'],
+                'uom'      => isset($moveData['uom_id']) ? UOM::query()->find($moveData['uom_id']) : null,
+            ];
+        }
+
+        if ($shortages = app(TransferValidator::class)->stockShortages($requests)) {
+            throw ValidationException::withMessages($shortages);
+        }
     }
 
     protected function syncMoves(Operation $operation, array $moves): void

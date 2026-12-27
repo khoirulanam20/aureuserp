@@ -9,6 +9,7 @@ use Webkul\Inventory\Enums\ProductTracking;
 use Webkul\Inventory\Models\Move;
 use Webkul\Inventory\Models\MoveLine;
 use Webkul\Inventory\Models\Operation;
+use Webkul\Support\Models\UOM;
 
 class TransferValidator
 {
@@ -44,6 +45,71 @@ class TransferValidator
         if (float_compare($quantity, $returnable, precisionRounding: $move->uom->rounding) > 0) {
             $this->refuseReturn($move, $returnable);
         }
+    }
+
+    /**
+     * Messages for the requested quantities that put a delivery above its stock, under the key of each request.
+     *
+     * Requests for the same product draw on the same stock, so what one of them adds is no longer available to the others.
+     *
+     * @param  array<array-key, array{move: Move, quantity: float, uom: ?UOM}>  $requests
+     * @return array<array-key, string>
+     */
+    public function stockShortages(array $requests): array
+    {
+        $entries = collect($requests)
+            ->filter(fn (array $request) => $request['move']->isLimitedByStock())
+            ->map(function (array $request): array {
+                $move = $request['move'];
+
+                $uom = $request['uom'] ?? $move->uom;
+
+                $unbacked = $move->unbackedQuantity();
+
+                $backed = (float) $move->lines()->sum('uom_qty') - $unbacked;
+
+                return [
+                    'move'     => $move,
+                    'uom'      => $uom,
+                    'unbacked' => $unbacked,
+                    'backed'   => $backed,
+                    'extra'    => max($uom->computeQuantity($request['quantity'], $move->product->uom, roundingMethod: 'HALF-UP') - $backed, 0),
+                    'stock'    => $move->product_id.'_'.$move->source_location_id,
+                ];
+            });
+
+        return $entries
+            ->map(function (array $entry) use ($entries): ?string {
+                $move = $entry['move'];
+
+                $sameStock = $entries->where('stock', $entry['stock']);
+
+                $claimed = $sameStock->sum('extra') - $entry['extra'];
+
+                $free = max($move->freeStock($sameStock->sum('unbacked')) - $claimed, 0);
+
+                if (float_compare($entry['extra'], $free, precisionRounding: $move->product->uom->rounding) <= 0) {
+                    return null;
+                }
+
+                return $this->stockShortageMessage($move, $entry['backed'] + $free, $entry['uom']);
+            })
+            ->filter()
+            ->all();
+    }
+
+    /**
+     * @param  float  $available  In the unit of the product.
+     */
+    public function stockShortageMessage(Move $move, float $available, ?UOM $uom = null): string
+    {
+        $uom ??= $move->uom;
+
+        return __('inventories::system.move.exceeds-available-stock', [
+            'product'  => $move->product->name,
+            'quantity' => Number::format($move->product->uom->computeQuantity($available, $uom, roundingMethod: 'DOWN'), maxPrecision: 4),
+            'uom'      => $uom->name,
+        ]);
     }
 
     /**

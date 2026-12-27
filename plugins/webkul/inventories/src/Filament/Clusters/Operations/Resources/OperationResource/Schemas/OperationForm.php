@@ -2,6 +2,7 @@
 
 namespace Webkul\Inventory\Filament\Clusters\Operations\Resources\OperationResource\Schemas;
 
+use Closure;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DateTimePicker;
 use Filament\Forms\Components\Hidden;
@@ -23,6 +24,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\ComponentAttributeBag;
 use Webkul\Field\Filament\Forms\Components\ProgressStepper as FormProgressStepper;
 use Webkul\Inventory\Enums;
@@ -41,6 +43,7 @@ use Webkul\Inventory\Models\OperationType;
 use Webkul\Inventory\Models\Packaging;
 use Webkul\Inventory\Models\Product;
 use Webkul\Inventory\Models\ProductQuantity;
+use Webkul\Inventory\Services\TransferValidator;
 use Webkul\Partner\Filament\Resources\PartnerResource;
 use Webkul\Product\Enums\ProductType;
 use Webkul\Support\Filament\Forms\Components\Repeater;
@@ -474,6 +477,7 @@ class OperationForm
                     ->maxValue(99999999999)
                     ->default(0)
                     ->required()
+                    ->rule(fn (?Move $record, Get $get): Closure => static::withinStockRule($record, $get))
                     ->visible(fn (?Move $record): bool => ! $record?->id || $record?->state !== MoveState::DRAFT)
                     ->disabled(fn (?Move $record): bool => ! $record?->id || in_array($record?->state, [MoveState::DONE, MoveState::CANCELED]))
                     ->suffixAction(fn (?Move $record) => $record?->id ? static::getMoveLinesAction($record) : null),
@@ -528,8 +532,31 @@ class OperationForm
             ->addable(fn ($record): bool => ! in_array($record?->state, [OperationState::DONE, OperationState::CANCELED]));
     }
 
+    protected static function withinStockRule(?Move $record, Get $get): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($record, $get): void {
+            if (! $record?->id || ! is_numeric($value)) {
+                return;
+            }
+
+            $message = app(TransferValidator::class)->stockShortages([[
+                'move'     => $record,
+                'quantity' => (float) $value,
+                'uom'      => UOM::find($get('uom_id')),
+            ]])[0] ?? null;
+
+            if ($message) {
+                $fail($message);
+            }
+        };
+    }
+
     public static function getMoveLinesAction(Move $move): Action
     {
+        $available = null;
+
+        $overReserved = null;
+
         return Action::make('manageLines')
             ->icon('heroicon-m-bars-4')
             ->label(__('inventories::filament/clusters/operations/resources/operation.form.tabs.operations.fields.lines.modal-heading'))
@@ -890,10 +917,35 @@ class OperationForm
                     ->visible(! in_array($move->state, [MoveState::DONE, MoveState::CANCELED]))
             )
             ->databaseTransaction()
-            ->action(function (Set $set, Move $move, Schema $schema): void {
+            ->beforeFormValidated(function () use ($move, &$available, &$overReserved): void {
+                $move->refresh();
+
+                if (! $move->isLimitedByStock()) {
+                    return;
+                }
+
+                $available = $move->deliverableQuantity();
+
+                $overReserved = ProductQuantity::overReservedFor($move->product, $move->sourceLocation);
+            })
+            ->action(function (Set $set, Schema $schema) use ($move, &$available, &$overReserved): void {
                 $schema->saveRelationships();
 
                 $move->refresh();
+
+                $rounding = $move->product->uom->rounding;
+
+                if (
+                    $overReserved !== null
+                    && (
+                        float_compare($move->unbackedQuantity(), 0, precisionRounding: $rounding) > 0
+                        || float_compare(ProductQuantity::overReservedFor($move->product, $move->sourceLocation), $overReserved, precisionRounding: $rounding) > 0
+                    )
+                ) {
+                    throw ValidationException::withMessages([
+                        $schema->getStatePath().'.lines' => app(TransferValidator::class)->stockShortageMessage($move, $available),
+                    ]);
+                }
 
                 $set('quantity', $move->quantity);
             });

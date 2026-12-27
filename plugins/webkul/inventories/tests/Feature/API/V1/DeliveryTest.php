@@ -1,6 +1,7 @@
 <?php
 
 use Webkul\Inventory\Enums\OperationState;
+use Webkul\Inventory\Facades\Inventory;
 use Webkul\Inventory\Models\Delivery;
 use Webkul\Inventory\Models\InternalTransfer;
 use Webkul\Inventory\Models\Operation;
@@ -11,6 +12,7 @@ use Webkul\Security\Models\User;
 
 require_once __DIR__.'/../../../../../support/tests/Helpers/SecurityHelper.php';
 require_once __DIR__.'/../../../../../support/tests/Helpers/TestBootstrapHelper.php';
+require_once __DIR__.'/../../../Helpers/InventoryHelper.php';
 
 beforeEach(function () {
     TestBootstrapHelper::ensurePluginInstalled('inventories');
@@ -206,4 +208,124 @@ it('returns return validation error when delivery is not done', function () {
     $this->postJson(deliveryRoute('return', $delivery->id))
         ->assertUnprocessable()
         ->assertJsonPath('message', 'Only done operations can be returned.');
+});
+
+it('rejects a delivery quantity above the available stock and keeps the delivery unchanged', function () {
+    actingAsInventoryDeliveryApiUser(['update_inventory_delivery']);
+
+    $warehouse = InventoryHelper::warehouse();
+    $product = InventoryHelper::product();
+
+    InventoryHelper::stockUp($product, $warehouse->lotStockLocation, 10);
+
+    $delivery = InventoryHelper::delivery($warehouse, [[$product, 50]]);
+
+    Inventory::confirmTransfer($delivery);
+
+    $move = $delivery->refresh()->moves->first();
+
+    $payload = fn (float $quantity): array => [
+        'operation_type_id' => $delivery->operation_type_id,
+        'origin'            => 'ERP-132',
+        'moves'             => [[
+            'id'              => $move->id,
+            'product_id'      => $product->id,
+            'product_uom_qty' => 50,
+            'uom_id'          => $product->uom_id,
+            'quantity'        => $quantity,
+            'state'           => $move->state->value,
+        ]],
+    ];
+
+    $this->patchJson(deliveryRoute('update', $delivery), $payload(50))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['moves.0.quantity']);
+
+    expect((float) $move->refresh()->quantity)->toBe(10.0)
+        ->and($delivery->refresh()->origin)->not->toBe('ERP-132')
+        ->and(InventoryHelper::reserved($product, $warehouse->lotStockLocation))->toBe(10.0);
+
+    $this->patchJson(deliveryRoute('update', $delivery), $payload(6))->assertOk();
+
+    expect((float) $move->refresh()->quantity)->toBe(6.0);
+});
+
+it('counts the same product on several delivery lines together', function () {
+    actingAsInventoryDeliveryApiUser(['update_inventory_delivery']);
+
+    $warehouse = InventoryHelper::warehouse();
+    $product = InventoryHelper::product();
+
+    InventoryHelper::stockUp($product, $warehouse->lotStockLocation, 4);
+
+    $delivery = InventoryHelper::delivery($warehouse, [[$product, 2], [$product, 2]]);
+
+    $delivery->moves->last()->update(['description_picking' => 'Second line']);
+
+    Inventory::confirmTransfer($delivery->refresh());
+
+    InventoryHelper::quantOf($product, $warehouse->lotStockLocation)->update(['quantity' => 9]);
+
+    $moves = $delivery->refresh()->moves->sortBy('id')->values();
+
+    expect($moves)->toHaveCount(2);
+
+    $payload = fn (array $quantities): array => [
+        'operation_type_id' => $delivery->operation_type_id,
+        'moves'             => $moves->map(fn ($move, int $index): array => [
+            'id'                  => $move->id,
+            'product_id'          => $product->id,
+            'product_uom_qty'     => 2,
+            'uom_id'              => $product->uom_id,
+            'quantity'            => $quantities[$index],
+            'state'               => $move->state->value,
+            'description_picking' => $move->description_picking,
+        ])->all(),
+    ];
+
+    $this->patchJson(deliveryRoute('update', $delivery), $payload([5, 5]))
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['moves.0.quantity', 'moves.1.quantity']);
+
+    $this->patchJson(deliveryRoute('update', $delivery), $payload([5, 4]))->assertOk();
+
+    expect(InventoryHelper::reserved($product, $warehouse->lotStockLocation))->toBe(9.0);
+});
+
+it('rejects a quantity above the stock on a delivery that was already saved above it', function () {
+    actingAsInventoryDeliveryApiUser(['update_inventory_delivery']);
+
+    $warehouse = InventoryHelper::warehouse();
+    $product = InventoryHelper::product();
+
+    InventoryHelper::stockUp($product, $warehouse->lotStockLocation, 10);
+
+    $delivery = InventoryHelper::delivery($warehouse, [[$product, 50]]);
+
+    Inventory::confirmTransfer($delivery);
+
+    $move = $delivery->refresh()->moves->first();
+    $move->lines->first()->replicate()->fill(['qty' => 40, 'uom_qty' => 40])->save();
+
+    $payload = fn (float $quantity): array => [
+        'operation_type_id' => $delivery->operation_type_id,
+        'moves'             => [[
+            'id'              => $move->id,
+            'product_id'      => $product->id,
+            'product_uom_qty' => 50,
+            'uom_id'          => $product->uom_id,
+            'quantity'        => $quantity,
+            'state'           => $move->refresh()->state->value,
+        ]],
+    ];
+
+    foreach ([50, 11] as $quantity) {
+        $this->patchJson(deliveryRoute('update', $delivery), $payload($quantity))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['moves.0.quantity']);
+    }
+
+    $this->patchJson(deliveryRoute('update', $delivery), $payload(10))->assertOk();
+
+    expect(InventoryHelper::reserved($product, $warehouse->lotStockLocation))->toBe(10.0);
 });

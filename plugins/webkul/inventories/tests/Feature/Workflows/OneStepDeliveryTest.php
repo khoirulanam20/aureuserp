@@ -1115,3 +1115,20 @@ it('completes a return in parts', function () {
 
     expect(InventoryHelper::onHand($this->product, $this->stock))->toBe(200.0);
 });
+
+it('takes a raised quantity from the sublocation that holds the stock', function () {
+    $shelf = InventoryHelper::sublocation($this->stock);
+
+    InventoryHelper::stockUp($this->product, $this->stock, 10);
+
+    $operation = InventoryHelper::delivery($this->warehouse, [[$this->product, 50]]);
+
+    Inventory::confirmTransfer($operation);
+
+    InventoryHelper::stockUp($this->product, $shelf, 40);
+
+    InventoryHelper::pick($operation->refresh()->moves->first(), 50);
+
+    expect(InventoryHelper::reserved($this->product, $this->stock))->toBe(10.0)
+        ->and(InventoryHelper::reserved($this->product, $shelf))->toBe(40.0);
+});
