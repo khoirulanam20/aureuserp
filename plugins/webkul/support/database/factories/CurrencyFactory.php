@@ -14,7 +14,7 @@ class CurrencyFactory extends Factory
         return [
             'name'           => fake()->unique()->currencyCode(),
             'symbol'         => fake()->randomElement(['$', '€', '£', '¥', '₹']),
-            'iso_numeric'    => fake()->unique()->numerify('###'),
+            'iso_numeric'    => (string) fake()->unique()->numberBetween(1, 999),
             'decimal_places' => 2,
             'full_name'      => fake()->unique()->words(2, true),
             'rounding'       => 0.01,
