@@ -682,11 +682,11 @@ it('refuses Produce when the output is above the charcoal consumed', function ()
     Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])
         ->callAction('done')
         ->assertNotified(
-            Notification::make()->danger()->body('Output (150) cannot exceed the components consumed (100).')
+            Notification::make()->danger()->body('Output (150 Units) cannot exceed the components consumed (100 Units).')
         );
 
     expect(fn () => ManufacturingHelper::produce($order, 150))
-        ->toThrow(ValidationException::class, 'Output (150) cannot exceed the components consumed (100).')
+        ->toThrow(ValidationException::class, 'Output (150 Units) cannot exceed the components consumed (100 Units).')
         ->and($order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
         ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(200.0)
         ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(0.0);
@@ -767,4 +767,76 @@ it('consumes the weighed quantities when a work order is finished', function () 
     ManufacturingHelper::finishWorkOrder($workOrder);
 
     expect(storedWeights($order)['Arang'])->toBe(100.0);
+});
+
+/**
+ * A unit 1000 times the unit of the products, as a ton is to a kg.
+ */
+function tonOf($product): UOM
+{
+    return UOM::factory()->create(['category_id' => $product->uom->category_id, 'type' => UOMType::BIGGER, 'factor' => 0.001, 'name' => 'Ton uji']);
+}
+
+function weighInUnits(object $test, float $charcoal, UOM $charcoalUom, float $ground, UOM $groundUom, float $ash = 0): mixed
+{
+    $page = millingForm($test)
+        ->set('data.uom_id', $groundUom->id)
+        ->set('data.quantity', $ground);
+
+    return $page
+        ->set(str_replace('product_uom_qty', 'uom_id', componentPath($page, $test->charcoal)), $charcoalUom->id)
+        ->set(componentPath($page, $test->charcoal), $charcoal)
+        ->set("data.actual_byproducts.byproduct-{$test->ashByproduct->id}.to_produce", $ash)
+        ->set("data.actual_byproducts.byproduct-{$test->mogolanByproduct->id}.to_produce", 0);
+}
+
+it('accepts 800 kg from 1 ton of charcoal and shows the loss in kg', function () {
+    $unit = $this->charcoal->uom;
+
+    weighInUnits($this, 1, tonOf($this->charcoal), 800, $unit)
+        ->assertSee('200 kg (20%)')
+        ->call('create')
+        ->assertHasNoFormErrors();
+});
+
+it('rejects 1 ton from 100 kg of charcoal', function () {
+    weighInUnits($this, 100, $this->charcoal->uom, 1, tonOf($this->charcoal))
+        ->call('create')
+        ->assertHasFormErrors(['quantity'])
+        ->assertSee('Output (1,000 Units) cannot exceed the components consumed (100 Units).');
+
+    expect(Order::query()->count())->toBe(0);
+});
+
+it('converts a by-product weighed in another unit', function () {
+    $ton = tonOf($this->charcoal);
+    $this->ashByproduct->update(['uom_id' => $ton->id]);
+
+    weighInUnits($this, 1, $ton, 800, $this->charcoal->uom, ash: 0.25)
+        ->call('create')
+        ->assertHasFormErrors(['quantity'])
+        ->set("data.actual_byproducts.byproduct-{$this->ashByproduct->id}.to_produce", 0.2)
+        ->call('create')
+        ->assertHasNoFormErrors();
+});
+
+it('keeps the limit in mixed units after the order is confirmed', function () {
+    InventoryHelper::stockUp($this->charcoal, $this->stock, 1000, InventoryHelper::lot($this->charcoal, 'ARANG-001')->id);
+
+    weighInUnits($this, 1, tonOf($this->charcoal), 800, $this->charcoal->uom)->call('create')->assertHasNoFormErrors();
+
+    $order = ManufacturingHelper::confirm(Order::query()->latest('id')->firstOrFail())->refresh();
+
+    saveProducing($order, 1001)->assertHasFormErrors(['quantity_producing']);
+
+    expect(fn () => ManufacturingHelper::produce($order->refresh(), 1001))
+        ->toThrow(ValidationException::class, 'Output (1,001 Units) cannot exceed the components consumed (1,000 Units).');
+
+    saveProducing($order->refresh(), 900)->assertHasNoFormErrors();
+
+    Livewire::test(EditManufacturingOrder::class, ['record' => $order->getRouteKey()])->callAction('done');
+
+    expect($order->refresh()->state)->toBe(ManufacturingOrderState::DONE)
+        ->and(InventoryHelper::onHand($this->charcoal, $this->stock))->toBe(0.0)
+        ->and(InventoryHelper::onHand($this->ground, $this->stock))->toBe(900.0);
 });

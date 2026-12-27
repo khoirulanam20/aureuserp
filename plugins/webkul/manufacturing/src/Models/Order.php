@@ -42,6 +42,7 @@ use Webkul\Sale\Models\Order as SaleOrder;
 use Webkul\Security\Models\User;
 use Webkul\Security\Support\OwnerSource;
 use Webkul\Security\Traits\HasOwnershipScope;
+use Webkul\Support\Enums\UOMType;
 use Webkul\Support\Models\Company;
 use Webkul\Support\Models\UOM;
 use Webkul\Support\Services\SequenceService;
@@ -1782,9 +1783,7 @@ class Order extends Model
 
     /**
      * Weighed output (main product plus by-products) may not exceed the components consumed.
-     * Components not picked yet count with their weighed quantity.
-     *
-     * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs, as the form rule for the planned quantity does.
+     * Components not picked yet count with their weighed quantity, and every line is converted to one unit first.
      */
     public function assertOutputWithinInput(): void
     {
@@ -1795,23 +1794,58 @@ class Order extends Model
             return;
         }
 
+        $commonUom = static::commonUom($this->uom);
+
         $total = fn (Collection $moves): float => (float) $moves
             ->reject(fn (Move $move) => $move->state === MoveState::CANCELED)
-            ->sum(fn (Move $move) => (float) ($move->is_picked ? $move->quantity : $move->product_uom_qty));
+            ->sum(fn (Move $move) => static::toCommonUom((float) ($move->is_picked ? $move->quantity : $move->product_uom_qty), $move->uom, $commonUom));
 
-        $input = $total($this->rawMaterialMoves()->get());
+        $input = $total($this->rawMaterialMoves()->with('uom')->get());
 
-        $output = (float) $this->quantity_producing + $total($this->finishedMoves()->whereNotNull('byproduct_id')->get());
+        $output = static::toCommonUom((float) $this->quantity_producing, $this->uom, $commonUom)
+            + $total($this->finishedMoves()->whereNotNull('byproduct_id')->with('uom')->get());
 
         if (round($output - $input, 4) <= 0) {
             return;
         }
 
         throw ValidationException::withMessages([
-            'data.quantity_producing' => __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
-                'output' => Number::format($output, maxPrecision: 4),
-                'input'  => Number::format($input, maxPrecision: 4),
-            ]),
+            'data.quantity_producing' => static::outputExceedsInputMessage($output, $input, $commonUom),
+        ]);
+    }
+
+    /**
+     * The reference unit of the category, e.g. kg for a weight: the unit quantities in mixed units are compared in.
+     */
+    public static function commonUom(?UOM $uom): ?UOM
+    {
+        if (! $uom || $uom->type === UOMType::REFERENCE) {
+            return $uom;
+        }
+
+        return UOM::query()
+            ->where('category_id', $uom->category_id)
+            ->where('type', UOMType::REFERENCE)
+            ->first() ?? $uom;
+    }
+
+    /**
+     * A quantity in a unit of another category cannot be converted and is counted as it is.
+     */
+    public static function toCommonUom(float $quantity, ?UOM $uom, ?UOM $commonUom): float
+    {
+        return $uom && $commonUom
+            ? (float) $uom->computeQuantity($quantity, $commonUom, round: false, raiseIfFailure: false)
+            : $quantity;
+    }
+
+    public static function outputExceedsInputMessage(float $output, float $input, ?UOM $uom): string
+    {
+        $format = fn (float $quantity): string => trim(Number::format($quantity, maxPrecision: 4).' '.$uom?->name);
+
+        return __('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
+            'output' => $format($output),
+            'input'  => $format($input),
         ]);
     }
 

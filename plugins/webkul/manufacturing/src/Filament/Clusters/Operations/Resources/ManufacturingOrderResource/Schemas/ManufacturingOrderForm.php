@@ -42,6 +42,7 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrd
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource\Pages\EditManufacturingOrder;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\WorkOrderResource;
 use Webkul\Manufacturing\Models\BillOfMaterial;
+use Webkul\Manufacturing\Models\BillOfMaterialByproduct;
 use Webkul\Manufacturing\Models\BillOfMaterialLine;
 use Webkul\Manufacturing\Models\Move;
 use Webkul\Manufacturing\Models\Operation;
@@ -220,7 +221,7 @@ class ManufacturingOrderForm
                                 TextEntry::make('process_loss')
                                     ->label(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.process-loss'))
                                     ->state(fn (Get $get): string => Order::formatLoss(
-                                        static::sumComponentQuantity($get) - (float) ($get('quantity') ?: 0),
+                                        static::sumComponentQuantity($get) - static::toOrderCommonUom($get, (float) ($get('quantity') ?: 0), $get('uom_id')),
                                         static::sumComponentQuantity($get),
                                     ))
                                     ->visible(fn (Get $get): bool => static::usesActualQuantity($get)),
@@ -1638,13 +1639,26 @@ class ManufacturingOrderForm
     private static function sumComponentQuantity(Get $get): float
     {
         return (float) collect($get('rawMaterialMoves') ?? [])
-            ->sum(fn (array $move): float => (float) ($move['product_uom_qty'] ?? 0));
+            ->sum(fn (array $move): float => static::toOrderCommonUom($get, (float) ($move['product_uom_qty'] ?? 0), $move['uom_id'] ?? null));
+    }
+
+    private static function toOrderCommonUom(Get $get, float $quantity, mixed $uomId): float
+    {
+        return Order::toCommonUom($quantity, static::findUom($uomId), static::orderCommonUom($get));
+    }
+
+    private static function orderCommonUom(Get $get): ?UOM
+    {
+        return Order::commonUom(static::findUom($get('uom_id')));
+    }
+
+    private static function findUom(mixed $uomId): ?UOM
+    {
+        return $uomId ? UOM::query()->withTrashed()->find($uomId) : null;
     }
 
     /**
-     * Weighed output (main product plus by-products) may not exceed the weighed components.
-     *
-     * ponytail: compares raw numbers and assumes one UoM (kg) across components and outputs; convert per line if mixed UoMs appear.
+     * Weighed output (main product plus by-products) may not exceed the weighed components, compared in one unit.
      */
     private static function actualOutputWithinInputRule(Get $get): Closure
     {
@@ -1655,14 +1669,16 @@ class ManufacturingOrderForm
 
             $input = static::sumComponentQuantity($get);
 
-            $output = (float) $value + (float) collect($get('actual_byproducts') ?? [])
-                ->sum(fn (array $row): float => (float) ($row['to_produce'] ?? 0));
+            $byproductUoms = BillOfMaterialByproduct::query()
+                ->where('bill_of_material_id', $get('bill_of_material_id'))
+                ->pluck('uom_id', 'id');
+
+            $output = static::toOrderCommonUom($get, (float) $value, $get('uom_id'))
+                + (float) collect($get('actual_byproducts') ?? [])
+                    ->sum(fn (array $row): float => static::toOrderCommonUom($get, (float) ($row['to_produce'] ?? 0), $byproductUoms->get($row['byproduct_id'] ?? null)));
 
             if (round($output - $input, 4) > 0) {
-                $fail(__('manufacturing::filament/clusters/operations/resources/manufacturing-order.form.sections.general.fields.output-exceeds-input', [
-                    'output' => Number::format($output, maxPrecision: 4),
-                    'input'  => Number::format($input, maxPrecision: 4),
-                ]));
+                $fail(Order::outputExceedsInputMessage($output, $input, static::orderCommonUom($get)));
             }
         };
     }
