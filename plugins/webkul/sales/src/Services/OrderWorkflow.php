@@ -54,6 +54,30 @@ class OrderWorkflow
     {
         $this->assertHasQuantities($record);
 
+        if ($record->isAwaitingApproval()) {
+            throw ValidationException::withMessages(['state' => __('support::approval.still-waiting')]);
+        }
+
+        if ($record->usesApprovalLevels()) {
+            $record = app(OrderCalculator::class)->recompute($record);
+
+            if ($record->submitForApproval()) {
+                $record->update(['state' => OrderState::TO_APPROVE]);
+
+                return app(OrderCalculator::class)->recompute($record);
+            }
+        } else {
+            $record->clearApproval();
+        }
+
+        return $this->confirmApproved($record);
+    }
+
+    /**
+     * Turns a quotation that needs no (more) approval into a sales order.
+     */
+    public function confirmApproved(Order $record): Order
+    {
         $record->update([
             'state'          => OrderState::SALE,
             'invoice_status' => InvoiceStatus::TO_INVOICE,
@@ -117,6 +141,8 @@ class OrderWorkflow
     public function cancel(Order $record, array $data = []): Order
     {
         $this->assertCancelable($record);
+
+        $record->clearApproval();
 
         $record->update([
             'state'          => OrderState::CANCEL,

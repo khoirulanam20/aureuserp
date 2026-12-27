@@ -46,6 +46,7 @@ return [
             'label'        => 'تأكيد',
             'description'  => 'ستصبح عروض الأسعار المحددة أوامر بيع.',
             'notification' => 'تم تأكيد :confirmed عرض سعر، وتخطي :skipped.',
+            'waiting'      => 'تم إرسال :waiting للموافقة.',
         ],
     ],
 ];

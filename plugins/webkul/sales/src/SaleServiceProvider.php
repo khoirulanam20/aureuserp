@@ -79,6 +79,7 @@ class SaleServiceProvider extends PackageServiceProvider
                 '2026_12_21_000200_widen_currency_rate_on_sales_orders_table',
                 '2026_12_26_100000_mark_sold_partners_as_customers',
                 '2026_12_26_130000_widen_price_unit_on_sales_order_lines_table',
+                '2026_12_27_110000_add_approval_steps_to_sales_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
@@ -86,6 +87,7 @@ class SaleServiceProvider extends PackageServiceProvider
                 '2025_02_05_094025_create_sales_price_settings',
                 '2025_02_05_095000_create_sales_invoice_settings',
                 '2025_02_05_095005_create_sales_quotation_and_order_settings',
+                '2026_12_27_110000_add_approval_levels_to_sales_quotation_and_order_settings',
             ])
             ->runsSettings()
             ->hasDependencies([

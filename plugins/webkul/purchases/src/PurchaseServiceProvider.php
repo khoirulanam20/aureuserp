@@ -72,11 +72,13 @@ class PurchaseServiceProvider extends PackageServiceProvider
                 '2026_12_21_100000_add_freight_amount_to_purchases_orders_table',
                 '2026_12_24_100000_mark_purchased_partners_as_vendors',
                 '2026_12_26_110000_widen_currency_rate_on_purchases_orders_table',
+                '2026_12_27_100000_add_approval_steps_to_purchases_orders_table',
             ])
             ->runsMigrations()
             ->hasSettings([
                 '2025_01_11_094022_create_purchases_order_settings',
                 '2025_01_11_094022_create_purchases_product_settings',
+                '2026_12_27_100000_add_approval_levels_to_purchases_order_settings',
             ])
             ->runsSettings()
             ->hasDependencies([

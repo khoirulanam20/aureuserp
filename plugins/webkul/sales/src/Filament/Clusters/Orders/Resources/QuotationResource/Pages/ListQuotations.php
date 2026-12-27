@@ -36,7 +36,7 @@ class ListQuotations extends ListRecords
             'quotations' => PresetView::make(__('sales::filament/clusters/orders/resources/quotation/pages/list-quotation.tabs.quotations'))
                 ->icon('heroicon-s-receipt-percent')
                 ->favorite()
-                ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('state', [OrderState::DRAFT, OrderState::SENT])),
+                ->modifyQueryUsing(fn (Builder $query) => $query->whereIn('state', [OrderState::DRAFT, OrderState::SENT, OrderState::TO_APPROVE])),
             'sale_orders' => PresetView::make(__('sales::filament/clusters/orders/resources/quotation/pages/list-quotation.tabs.sales-orders'))
                 ->icon('heroicon-s-shopping-bag')
                 ->favorite()

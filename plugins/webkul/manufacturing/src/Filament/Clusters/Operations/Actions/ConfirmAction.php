@@ -5,6 +5,7 @@ namespace Webkul\Manufacturing\Filament\Clusters\Operations\Actions;
 use Closure;
 use Filament\Actions\Action;
 use Filament\Notifications\Notification;
+use Filament\Support\Facades\FilamentView;
 use Livewire\Component;
 use Throwable;
 use Webkul\Manufacturing\Enums\ManufacturingOrderState;
@@ -33,6 +34,18 @@ class ConfirmAction extends Action
 
                     $record->refresh();
 
+                    if ($record->isAwaitingApproval()) {
+                        $livewire->redirect($livewire::getResource()::getUrl('view', ['record' => $record]), navigate: FilamentView::hasSpaMode());
+
+                        Notification::make()
+                            ->success()
+                            ->title(__('manufacturing::filament/clusters/operations/actions/confirm.notification.to-approve.title'))
+                            ->body(__('manufacturing::filament/clusters/operations/actions/confirm.notification.to-approve.body'))
+                            ->send();
+
+                        return;
+                    }
+
                     $livewire->updateForm();
 
                     Notification::make()
@@ -49,6 +62,6 @@ class ConfirmAction extends Action
                     $this->halt(shouldRollBackDatabaseTransaction: true);
                 }
             })
-            ->hidden(fn () => $this->getRecord()->state !== ManufacturingOrderState::DRAFT);
+            ->hidden(fn (Order $record): bool => ! in_array($record->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE]) || $record->isAwaitingApproval());
     }
 }

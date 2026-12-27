@@ -38,6 +38,10 @@ class OrderInfolist
                             unset($options[OrderState::DONE->value]);
                         }
 
+                        if ($progress = $record->approvalProgressLabel()) {
+                            $options[OrderState::TO_APPROVE->value] = $progress;
+                        }
+
                         return $options;
                     })
                     ->default(OrderState::DRAFT),

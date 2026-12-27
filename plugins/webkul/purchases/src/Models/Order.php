@@ -23,8 +23,10 @@ use Webkul\Purchase\Database\Factories\OrderFactory;
 use Webkul\Purchase\Enums\OrderInvoiceStatus;
 use Webkul\Purchase\Enums\OrderReceiptStatus;
 use Webkul\Purchase\Enums\OrderState;
+use Webkul\Purchase\Facades\PurchaseOrder as PurchaseOrderFacade;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\PurchaseOrderResource;
 use Webkul\Purchase\Filament\Admin\Clusters\Orders\Resources\QuotationResource;
+use Webkul\Purchase\Settings\OrderSettings;
 use Webkul\Security\Models\User;
 use Webkul\Security\Traits\HasOwnershipScope;
 use Webkul\Support\Models\Company;
@@ -32,12 +34,13 @@ use Webkul\Support\Models\Currency;
 use Webkul\Support\Services\SequenceService;
 use Webkul\Support\Traits\BelongsToCompany;
 use Webkul\Support\Traits\ChecksCompanyConsistency;
+use Webkul\Support\Traits\HasApprovalSteps;
 
 class Order extends Model
 {
     use BelongsToCompany;
     use ChecksCompanyConsistency;
-    use HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope;
+    use HasApprovalSteps, HasChatter, HasCustomFields, HasFactory, HasLogActivity, HasOwnershipScope;
 
     public const ACTIVITY_PLAN_PLUGIN = 'purchases';
 
@@ -282,6 +285,36 @@ class Order extends Model
             'prefix'       => 'PO/',
             'initial_from' => static::withoutGlobalScopes(),
         ]);
+    }
+
+    protected function isApprovalEnabled(): bool
+    {
+        return settings(OrderSettings::class)->enable_order_approval;
+    }
+
+    protected function approvalLevels(): array
+    {
+        return settings(OrderSettings::class)->approval_levels;
+    }
+
+    protected function approvalAmount(): float
+    {
+        return (float) $this->total_amount / ((float) $this->currency_rate ?: 1.0);
+    }
+
+    protected function isInApprovalState(): bool
+    {
+        return $this->state === OrderState::TO_APPROVE;
+    }
+
+    protected function confirmAfterApproval(): void
+    {
+        PurchaseOrderFacade::confirmApprovedPurchaseOrder($this);
+    }
+
+    protected function returnToDraftAfterRejection(): void
+    {
+        PurchaseOrderFacade::draftPurchaseOrder($this);
     }
 
     protected static function newFactory(): OrderFactory

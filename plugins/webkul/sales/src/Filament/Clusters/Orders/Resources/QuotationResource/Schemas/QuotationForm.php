@@ -77,6 +77,10 @@ class QuotationForm
                             }
                         }
 
+                        if ($record?->state !== OrderState::TO_APPROVE) {
+                            unset($options[OrderState::TO_APPROVE->value]);
+                        }
+
                         return $options;
                     })
                     ->default(OrderState::DRAFT->value)

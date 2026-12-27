@@ -46,6 +46,7 @@ return [
             'label'        => 'Confirmar',
             'description'  => 'Los presupuestos seleccionados se convierten en pedidos de venta.',
             'notification' => ':confirmed presupuesto(s) confirmado(s), :skipped omitido(s).',
+            'waiting'      => ':waiting enviado(s) para aprobación.',
         ],
     ],
 ];

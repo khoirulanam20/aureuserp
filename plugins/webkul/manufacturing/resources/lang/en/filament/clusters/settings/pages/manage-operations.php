@@ -15,6 +15,11 @@ return [
             'helper-text' => 'Set the sequence in which work orders should be processed. Enable this feature from the Miscellaneous tab of each BoM.',
         ],
 
+        'enable-order-approval' => [
+            'label'       => 'Manufacturing Order Approval',
+            'helper-text' => 'Manufacturing orders need approval, level by level, before they are confirmed. The minimum amount is compared with the estimated production cost',
+        ],
+
         'enable-byproducts' => [
             'label'       => 'Byproducts',
             'helper-text' => 'Generate by-products during production (A + B → C + D).',

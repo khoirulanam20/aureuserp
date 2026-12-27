@@ -1,5 +1,7 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
+use Filament\Notifications\Notification;
 use Illuminate\Support\Facades\Schema;
 use Livewire\Livewire;
 use Webkul\Crm\Enums\QuotationBoardGroup;
@@ -14,6 +16,7 @@ use Webkul\Product\Models\Product;
 use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Models\Order;
 use Webkul\Sale\Models\Team;
+use Webkul\Sale\Settings\QuotationAndOrderSettings;
 use Webkul\Security\Models\User;
 
 require_once __DIR__.'/../../../Helpers/CRMHelper.php';
@@ -229,4 +232,30 @@ it('limits the quotations to one sales team from the team card links', function 
         ->assertCanNotSeeTableRecords([$otherQuotation])
         ->call('removeTableFilters')
         ->assertCanSeeTableRecords([$teamQuotation, $teamOrder, $otherQuotation]);
+});
+
+it('counts the quotations sent for approval apart from the confirmed ones', function () {
+    $user = CRMHelper::actingAsCRMUser(['quotation']);
+
+    settings(QuotationAndOrderSettings::class)
+        ->fill(['enable_order_approval' => true, 'approval_levels' => [['name' => 'Manager', 'approver_ids' => [$user->id], 'min_amount' => 150]]])
+        ->save();
+
+    $waiting = SaleHelper::compute(boardQuotation());
+    $small = SaleHelper::compute(boardQuotation());
+    $small->lines->first()->update(['price_unit' => 10]);
+    SaleHelper::compute($small);
+
+    Livewire::test(ListQuotations::class)
+        ->selectTableRecords([$waiting->id, $small->id])
+        ->callAction(TestAction::make('confirmQuotations')->table()->bulk())
+        ->assertNotified(
+            Notification::make()
+                ->success()
+                ->title('1 quotation(s) confirmed, 0 skipped.')
+                ->body('1 sent for approval.')
+        );
+
+    expect($waiting->refresh()->state)->toBe(OrderState::TO_APPROVE)
+        ->and($small->refresh()->state)->toBe(OrderState::SALE);
 });

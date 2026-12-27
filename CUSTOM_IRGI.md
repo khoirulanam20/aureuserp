@@ -1376,6 +1376,193 @@ Produk yang dipakai bersama antar-company tidak punya Company. Saat produk itu d
 
 ---
 
+## 21. ERP-66 — Approval berjenjang (tahap 1: Purchase Order)
+
+**Modul:** Settings → Purchase → Manage Orders, Purchase → Orders → Quotations / Purchase Orders
+**Tanggal:** 2026-12-26
+
+SO (bagian 22) dan MO (bagian 23) memakai trait, tombol, dan field setting yang sama.
+
+### 21.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Jumlah jenjang | Satu | Diatur di setting, berurutan dari atas ke bawah |
+| Penyetuju | Semua user berakses GLOBAL/GROUP | User yang dipilih per jenjang, cukup satu yang setuju |
+| Ambang | Satu **Minimum Amount** | Per jenjang, dalam mata uang company; di bawah ambang jenjang dilewati |
+| Menolak | Cancel | **Reject** dengan alasan, PO kembali ke Draft |
+
+### 21.2 Aturan
+
+- Toggle mati: PO langsung dikonfirmasi. Toggle nyala tanpa jenjang: approval satu tingkat yang lama.
+- **Confirm** mengajukan PO. Approve terakhir langsung menjadikannya Purchase Order dan membuat receipt.
+- Jenjang disalin ke PO saat diajukan. Perubahan setting hanya berlaku untuk pengajuan berikutnya.
+- PO yang menunggu tidak bisa diedit siapa pun. Setelah Reject, pengajuan mulai lagi dari jenjang pertama.
+- Penyetuju yang sedang giliran mendapat activity dan notifikasi. Approve/Reject tercatat di Chatter.
+- Toggle dimatikan saat PO menunggu: tombol **Confirm** muncul lagi dan PO langsung dikonfirmasi.
+
+### 21.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/support/src/Traits/HasApprovalSteps.php` | **Baru**: logika jenjang, dipakai bersama |
+| `plugins/webkul/support/src/Filament/Actions/{ApproveAction,RejectAction}.php` | **Baru**: tombol header |
+| `plugins/webkul/support/src/Filament/Forms/Components/ApprovalLevels.php` | **Baru**: repeater jenjang di setting |
+| `plugins/webkul/support/resources/lang/{en,ar,es,fr,pt_BR}/approval.php` | **Baru**: teks |
+| `plugins/webkul/purchases/src/Services/OrderWorkflow.php`, `Models/Order.php`, `PurchaseOrder.php` | Alur confirm berjenjang |
+| `plugins/webkul/purchases/src/Settings/OrderSettings.php`, `.../Pages/ManageOrders.php` | Setting `approval_levels` |
+| `.../OrderResource/{Actions/ConfirmAction,Pages/EditOrder,Pages/ViewOrder,Schemas/OrderForm,Schemas/OrderInfolist}.php` | Tombol dan stepper |
+| `plugins/webkul/purchases/database/{migrations,settings}/2026_12_27_100000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/purchases/tests/Feature/Filament/PurchaseOrderApprovalLevelsTest.php` | **Baru**: 9 test |
+
+### 21.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Purchase → Manage Orders**: nyalakan **Purchase Order Approval**, tambah jenjang Manager (ambang 0) dan Direktur (ambang 50.000.000), lalu simpan.
+3. Buat PO 60 juta, klik **Confirm Order**: stepper menampilkan "Waiting: Manager (1/2)".
+4. Login sebagai Direktur: **Approve** dan **Reject** belum tampil.
+5. Login sebagai Manager, klik **Approve**: giliran pindah ke Direktur.
+6. Login sebagai Direktur, klik **Approve**: PO menjadi **Purchase Order** dan receipt terbentuk.
+7. Ulangi dengan PO 20 juta: selesai setelah Manager. Coba **Reject**: PO kembali ke Draft, alasan ada di Chatter.
+
+### 21.5 Batasan
+
+- Pilihan penyetuju hanya user berakses GLOBAL/GROUP, dan user itu tetap perlu izin melihat PO. Penyetuju GROUP hanya bisa membuka PO timnya.
+- Bila semua penyetuju sebuah jenjang tidak aktif, Cancel lalu kembalikan ke Draft dan ajukan ulang.
+
+---
+
+## 22. ERP-66 — Approval berjenjang (tahap 2: Sales Order)
+
+**Modul:** Settings → Sales → Manage Quotation & Order, Sales → Orders → Quotations, CRM → Sales → Quotations
+**Tanggal:** 2026-12-26
+
+Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagian 21).
+
+### 22.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Confirm Quotation | Langsung menjadi Sales Order | Bila approval nyala, menunggu di status baru **To Approve** |
+| Delivery / procurement | Dibuat saat Confirm | Dibuat setelah jenjang terakhir setuju |
+| Setting | Tidak ada | Section **Approval**: toggle dan daftar jenjang, minimal satu bila toggle nyala |
+
+### 22.2 Aturan
+
+- Toggle mati: Confirm langsung menjadi Sales Order, seperti sebelumnya.
+- Ambang dibandingkan dengan total order dalam mata uang company.
+- Quotation yang menunggu tidak bisa diedit atau dikirim ulang lewat **Confirm**, tetapi bisa di-**Cancel**.
+- Reject mengembalikan ke status **Quotation**.
+- Quotation yang menunggu tetap dihitung sebagai quotation di tab daftar, dashboard Sales, dan dashboard tim CRM.
+- Bulk confirm di CRM menyebutkan berapa yang dikonfirmasi dan berapa yang dikirim untuk approval.
+- API: `confirm` mengembalikan `state: to_approve`, `update` ditolak (403) selama menunggu, `cancel` tetap boleh.
+
+### 22.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/sales/src/Enums/OrderState.php` | Status `TO_APPROVE` |
+| `plugins/webkul/sales/src/Services/OrderWorkflow.php`, `SaleManager.php`, `Models/Order.php` | Alur confirm berjenjang |
+| `plugins/webkul/sales/src/Settings/QuotationAndOrderSettings.php`, `.../Pages/ManageQuotationAndOrder.php` | Setting `enable_order_approval` dan `approval_levels` |
+| `.../QuotationResource.php`, `.../QuotationResource/{Actions,Pages,Schemas}` | Tombol, stepper, kunci edit |
+| `plugins/webkul/sales/src/Http/Controllers/API/V1/OrderController.php` | Pesan dan batasan API |
+| `plugins/webkul/crm/src/...` (`ConfirmAction`, `ConfirmQuotationsBulkAction`, `TeamOrderScope`, `TeamDashboard`) | Mengikuti status baru |
+| `plugins/webkul/sales/database/{migrations,settings}/2026_12_27_110000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/sales/tests/Feature/Filament/QuotationApprovalLevelsTest.php` | **Baru**: 7 test |
+
+### 22.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Sales → Manage Quotation & Order**: nyalakan toggle di section **Approval**, isi jenjang, simpan.
+3. Confirm quotation di atas ambang: stepper menampilkan jenjang yang ditunggu dan delivery belum ada.
+4. Setujui dengan user tiap jenjang secara berurutan: status menjadi **Sales Order** dan delivery terbentuk.
+5. Coba **Reject**: kembali ke **Quotation**, alasan ada di Chatter.
+
+---
+
+## 23. ERP-66 — Approval berjenjang (tahap 3: Manufacturing Order)
+
+**Modul:** Settings → Manufacturing → Manage Operations, Manufacturing → Operations → Manufacturing Orders
+**Tanggal:** 2026-12-26
+
+Aturan jenjang, ambang, Approve/Reject, dan activity sama dengan PO (lihat bagian 21).
+
+### 23.1 Before / After
+
+| | Before | After |
+|---|---|---|
+| Confirm MO | Langsung **Confirmed** | Bila approval nyala, menunggu di status baru **To Approve** |
+| Work Order | Bisa dimulai setelah Confirm | Bisa dimulai setelah jenjang terakhir setuju |
+| Setting | Tidak ada | Section **Approval** di bawah toggle **Byproducts**, minimal satu jenjang bila nyala |
+
+### 23.2 Aturan
+
+- Toggle mati: Confirm langsung, seperti sebelumnya.
+- Ambang dibandingkan dengan estimasi biaya produksi: komponen + operasi, angka yang sama dengan halaman **Overview**.
+- Selama menunggu, MO tidak bisa diedit, di-Plan, atau di-Start, dan stok komponen belum dipesan. **Cancel** tetap boleh.
+- Reject mengembalikan MO ke **Draft**.
+- Approval timbangan SPV (raw material / milling) terpisah dan tidak menahan Confirm.
+- Di layar barcode, MO yang menunggu tidak punya tombol; Approve dilakukan di halaman MO.
+
+### 23.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/manufacturing/src/Enums/ManufacturingOrderState.php` | Status `TO_APPROVE` |
+| `plugins/webkul/manufacturing/src/Services/OrderWorkflow.php`, `ManufacturingManager.php` | Alur confirm dan plan berjenjang |
+| `plugins/webkul/manufacturing/src/Models/{Order,Move,WorkOrder}.php` | Trait approval, `estimatedCost()` (dipindah dari halaman Overview) |
+| `plugins/webkul/manufacturing/src/Settings/OperationSettings.php`, `.../Pages/ManageOperations.php` | Setting `enable_order_approval` dan `approval_levels` |
+| `.../Operations/Actions/{Confirm,Plan,Start,Unplan}Action.php`, `.../ManufacturingOrderResource*`, `.../WorkOrderResource/*` | Tombol, stepper, kunci edit |
+| `plugins/webkul/manufacturing/database/{migrations,settings}/2026_12_27_120000_*` | **Baru**: kolom `approval_steps` dan setting |
+| `plugins/webkul/manufacturing/tests/Feature/Filament/ManufacturingOrderApprovalLevelsTest.php` | **Baru**: 8 test |
+
+### 23.4 Pengujian manual
+
+1. Jalankan `php artisan migrate`.
+2. **Settings → Manufacturing → Manage Operations**: nyalakan toggle di section **Approval**, isi jenjang, simpan.
+3. Buat MO, cek total biaya di **Overview**, lalu **Confirm**: stepper menampilkan jenjang yang ditunggu.
+4. Pastikan **Plan** dan **Start** belum tampil, juga tombol mulai di daftar Work Orders.
+5. Setujui berurutan: MO menjadi **Confirmed**. Coba juga **Reject**: kembali ke **Draft**, alasan ada di Chatter.
+
+---
+
+## 24. ERP-131 — Tanggal mundur 7 jam saat kirim sebagian
+
+**Modul:** Inventory → Operations → Deliveries / Receipts
+**Tanggal:** 2026-12-26
+
+### 24.1 Penyebab
+
+`Move::split()` menyalin move lewat `toArray()`, yang mengubah tanggal ke format JSON (UTC). Nilai itu lalu disimpan sebagai jam lokal, sehingga mundur 7 jam di `Asia/Jakarta` setiap kali dipecah. Sekarang nilai asli disalin lewat `getAttributes()`.
+
+### 24.2 Before / After
+
+| | Before | After |
+|---|---|---|
+| Scheduled At di transfer asal dan backorder | Mundur 7 jam tiap pemecahan | Tetap |
+| `reservation_date` di move pecahan | Mundur satu hari | Tetap |
+| Receipt sebagian | Sama bermasalahnya | Tetap |
+
+### 24.3 File terdampak
+
+| File | Perubahan |
+|---|---|
+| `plugins/webkul/inventories/src/Models/Move.php` | `split()` memakai `getAttributes()` |
+| `plugins/webkul/inventories/tests/Feature/Workflows/BackorderDatesTest.php` | **Baru**: delivery dan receipt, dua kali sebagian, zona waktu `Asia/Jakarta` |
+
+### 24.4 Pengujian manual
+
+1. Pastikan `APP_TIMEZONE=Asia/Jakarta`.
+2. Buka delivery **Ready** yang quantity-nya kurang dari permintaan, catat **Scheduled At** di tab **Additional Information**.
+3. **Validate**, lalu **Confirm** untuk membuat backorder.
+4. **Scheduled At** di delivery asal dan backorder sama dengan catatan. Ulangi sekali lagi dari backorder, dan coba juga di receipt.
+
+### 24.5 Batasan
+
+Data lama yang tanggalnya sudah terlanjur mundur tidak diperbaiki otomatis.
+
+---
+
 ## Catatan lingkungan lokal
 
 - `.env.testing` → database test `aerouserp_test` (tidak di-commit).

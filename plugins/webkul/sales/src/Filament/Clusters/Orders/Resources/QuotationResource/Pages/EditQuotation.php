@@ -10,6 +10,8 @@ use Webkul\Sale\Enums\OrderState;
 use Webkul\Sale\Facades\SaleOrder;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource;
 use Webkul\Sale\Filament\Clusters\Orders\Resources\QuotationResource\Actions as BaseActions;
+use Webkul\Support\Filament\Actions\ApproveAction;
+use Webkul\Support\Filament\Actions\RejectAction;
 use Webkul\Support\Filament\Concerns\HandlesCrossCompanyException;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
@@ -42,6 +44,8 @@ class EditQuotation extends EditRecord
                 ->resource($this->getResource()),
             BaseActions\BackToQuotationAction::make(),
             BaseActions\CancelQuotationAction::make(),
+            ApproveAction::make(),
+            RejectAction::make(),
             BaseActions\ConfirmAction::make(),
             BaseActions\CreateInvoiceAction::make(),
             BaseActions\CreateManufacturingOrdersAction::make(),
@@ -78,6 +82,13 @@ class EditQuotation extends EditRecord
     public function refreshFormData(array $statePaths): void
     {
         parent::refreshFormData($statePaths);
+
+        $this->rememberData();
+    }
+
+    public function updateForm(): void
+    {
+        $this->fillForm();
 
         $this->rememberData();
     }

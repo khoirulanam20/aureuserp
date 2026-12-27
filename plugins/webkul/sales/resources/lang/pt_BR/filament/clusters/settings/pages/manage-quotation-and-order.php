@@ -16,6 +16,8 @@ return [
             'validity-help'           => 'O número padrão de dias em que uma orçamento é válida.',
             'lock-confirm-sales'      => 'Bloquear vendas confirmadas',
             'lock-confirm-sales-help' => 'Se habilitado, o pedido de venda será bloqueado após a confirmação.',
+            'order-approval'          => 'Aprovação de pedido de venda',
+            'order-approval-help'     => 'Os orçamentos precisam de aprovação, nível por nível, antes de se tornarem pedidos de venda',
         ],
     ],
 ];

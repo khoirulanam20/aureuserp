@@ -24,6 +24,28 @@ class OrderWorkflow
 {
     public function confirm(Order $order): Order
     {
+        if ($order->isAwaitingApproval()) {
+            throw new \Exception(__('support::approval.still-waiting'));
+        }
+
+        if ($order->state === ManufacturingOrderState::DRAFT && $order->usesApprovalLevels()) {
+            if ($order->submitForApproval()) {
+                $order->update(['state' => ManufacturingOrderState::TO_APPROVE]);
+
+                return $order;
+            }
+        } else {
+            $order->clearApproval();
+        }
+
+        return $this->confirmApproved($order);
+    }
+
+    /**
+     * Confirms an order that needs no (more) approval.
+     */
+    public function confirmApproved(Order $order): Order
+    {
         $this->applyConfirmationDefaults($order);
 
         $order->rawMaterialMoves->sortBy('id')->each(function (Move $move) {
@@ -45,7 +67,7 @@ class OrderWorkflow
             ->filter(fn ($operation) => ! in_array($operation->state, [MoveState::CANCELED, MoveState::DONE]))
             ->each(fn ($operation) => InventoryFacade::confirmTransfer($operation));
 
-        if ($order->state === ManufacturingOrderState::DRAFT) {
+        if (in_array($order->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE])) {
             $order->update(['state' => ManufacturingOrderState::CONFIRMED]);
         }
 
@@ -120,8 +142,12 @@ class OrderWorkflow
 
     public function plan(Order $order): Order
     {
-        if ($order->state === ManufacturingOrderState::DRAFT) {
+        if (in_array($order->state, [ManufacturingOrderState::DRAFT, ManufacturingOrderState::TO_APPROVE])) {
             $order = $this->confirm($order);
+        }
+
+        if ($order->isAwaitingApproval()) {
+            return $order;
         }
 
         $order = $this->scheduleWorkOrders($order);
@@ -186,6 +212,8 @@ class OrderWorkflow
 
     public function cancel(Order $order): Order
     {
+        $order->clearApproval();
+
         $order->workOrders
             ->filter(fn (WorkOrder $workOrder) => ! in_array($workOrder->state, [WorkOrderState::DONE, WorkOrderState::CANCEL]))
             ->each(function (WorkOrder $workOrder) {

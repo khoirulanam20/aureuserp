@@ -16,6 +16,8 @@ return [
             'validity-help'           => 'The default number of days a quotation is valid for.',
             'lock-confirm-sales'      => 'Lock Confirm Sales',
             'lock-confirm-sales-help' => 'If enabled, the sales order will be locked after confirmation.',
+            'order-approval'          => 'Sales Order Approval',
+            'order-approval-help'     => 'Quotations need approval, level by level, before they become sales orders',
         ],
     ],
 ];

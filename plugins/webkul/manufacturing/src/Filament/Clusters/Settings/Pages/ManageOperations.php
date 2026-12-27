@@ -6,6 +6,7 @@ use BezhanSalleh\FilamentShield\Traits\HasPageShield;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
 use Filament\Pages\SettingsPage;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -14,6 +15,7 @@ use Illuminate\Support\HtmlString;
 use Webkul\Manufacturing\Filament\Clusters\Configurations\Resources\WorkCenterResource;
 use Webkul\Manufacturing\Settings\OperationSettings;
 use Webkul\Support\Filament\Clusters\Settings;
+use Webkul\Support\Filament\Forms\Components\ApprovalLevels;
 
 class ManageOperations extends SettingsPage
 {
@@ -79,6 +81,16 @@ class ManageOperations extends SettingsPage
                 Toggle::make('enable_byproducts')
                     ->label(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-byproducts.label'))
                     ->helperText(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-byproducts.helper-text')),
+                Section::make(__('support::approval.section'))
+                    ->schema([
+                        Toggle::make('enable_order_approval')
+                            ->label(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-order-approval.label'))
+                            ->helperText(__('manufacturing::filament/clusters/settings/pages/manage-operations.form.enable-order-approval.helper-text'))
+                            ->live(),
+                        ApprovalLevels::make('approval_levels')
+                            ->minItems(1)
+                            ->visible(fn (Get $get): bool => (bool) $get('enable_order_approval')),
+                    ]),
                 Toggle::make('enable_work_order_dependencies')
                     ->afterStateUpdated(function (Set $set, Get $get) {
                         if ($get('enable_work_order_dependencies')) {

@@ -36,6 +36,11 @@ class SaleManager
         return $this->workflow->confirm($record);
     }
 
+    public function confirmApprovedSaleOrder(Order $record): Order
+    {
+        return $this->workflow->confirmApproved($record);
+    }
+
     public function backToQuotation(Order $record): Order
     {
         return $this->workflow->backToQuotation($record);

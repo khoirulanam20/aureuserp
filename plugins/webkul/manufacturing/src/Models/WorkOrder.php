@@ -789,4 +789,14 @@ class WorkOrder extends Model implements Sortable
             'finished_at'    => $dateEnd?->startOfSecond(),
         ];
     }
+
+    /**
+     * Expected cost of this operation, in the company currency.
+     */
+    public function estimatedCost(): float
+    {
+        $costPerHour = (float) ($this->costs_per_hour ?: $this->workCenter?->costs_per_hour ?: 0);
+
+        return round(((float) $this->expected_duration / 60) * $costPerHour, 2);
+    }
 }

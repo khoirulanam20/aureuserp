@@ -1,10 +1,11 @@
 <?php
 
 return [
-    'draft'     => 'Brouillon',
-    'confirmed' => 'Confirmé',
-    'progress'  => 'En cours',
-    'to-close'  => 'À clôturer',
-    'done'      => 'Terminé',
-    'cancel'    => 'Annulé',
+    'draft'      => 'Brouillon',
+    'to-approve' => 'À approuver',
+    'confirmed'  => 'Confirmé',
+    'progress'   => 'En cours',
+    'to-close'   => 'À clôturer',
+    'done'       => 'Terminé',
+    'cancel'     => 'Annulé',
 ];

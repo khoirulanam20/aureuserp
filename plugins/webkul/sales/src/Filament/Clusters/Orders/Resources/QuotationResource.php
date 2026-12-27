@@ -7,6 +7,7 @@ use Filament\Resources\Pages\Page;
 use Filament\Resources\Resource;
 use Filament\Schemas\Schema;
 use Filament\Tables\Table;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Database\Eloquent\Model;
 use Webkul\Field\Filament\Traits\HasCustomFields;
 use Webkul\Sale\Filament\Clusters\Orders;
@@ -57,6 +58,18 @@ class QuotationResource extends Resource
             __('sales::filament/clusters/orders/resources/quotation.global-search.reference') => $record->client_order_ref ?? '—',
             __('sales::filament/clusters/orders/resources/quotation.global-search.amount')    => $record->amount_total ? money($record->amount_total) : '—',
         ];
+    }
+
+    /**
+     * A quotation waiting for approval cannot be changed by anyone: it has to be rejected first.
+     */
+    public static function getEditAuthorizationResponse(Model $record): Response
+    {
+        if ($record->isAwaitingApproval()) {
+            return Response::deny();
+        }
+
+        return parent::getEditAuthorizationResponse($record);
     }
 
     public static function form(Schema $schema): Schema

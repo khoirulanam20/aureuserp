@@ -22,6 +22,8 @@ use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\UnplanAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Actions\WeighingApprovalAction;
 use Webkul\Manufacturing\Filament\Clusters\Operations\Resources\ManufacturingOrderResource;
 use Webkul\Manufacturing\Models\Move;
+use Webkul\Support\Filament\Actions\ApproveAction;
+use Webkul\Support\Filament\Actions\RejectAction;
 use Webkul\Support\Filament\Concerns\HasRepeaterColumnManager;
 use Webkul\Support\Traits\HasRecordNavigationTabs;
 use Webkul\Support\Traits\RefreshesRecordState;
@@ -143,6 +145,8 @@ class EditManufacturingOrder extends EditRecord
             WeighingApprovalAction::forSlot('raw_material'),
             WeighingApprovalAction::forSlot('milling'),
             DoneAction::make('done'),
+            ApproveAction::make(),
+            RejectAction::make(),
             ConfirmAction::make('confirm'),
             CheckAvailabilityAction::make('check_availability'),
             PlanAction::make('plan'),

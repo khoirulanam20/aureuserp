@@ -27,7 +27,7 @@ class ConfirmAction extends Action
         parent::setUp();
 
         $this
-            ->label(fn (): string => $this->getRecord()->state === OrderState::TO_APPROVE
+            ->label(fn (): string => $this->getRecord()->state === OrderState::TO_APPROVE && PurchaseOrder::getOrderSettings()->enable_order_approval
                 ? __('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.approve-label')
                 : __('purchases::filament/admin/clusters/orders/resources/order/actions/confirm.label'))
             ->requiresConfirmation()
@@ -75,6 +75,18 @@ class ConfirmAction extends Action
                     OrderState::CANCELED,
                 ])) {
                     return false;
+                }
+
+                if ($record->isAwaitingApproval()) {
+                    return false;
+                }
+
+                if ($record->usesApprovalLevels()) {
+                    return true;
+                }
+
+                if ($record->state === OrderState::TO_APPROVE && ! PurchaseOrder::getOrderSettings()->enable_order_approval) {
+                    return true;
                 }
 
                 if (PurchaseOrder::canUserApprove($user)) {
