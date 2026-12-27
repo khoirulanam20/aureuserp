@@ -51,6 +51,7 @@ return [
         'split-done-or-cancel'       => 'Você não pode dividir uma movimentação de estoque definida como \'Concluída\' ou \'Cancelada\'.',
         'split-draft'                => 'Você não pode dividir uma movimentação em rascunho. Ela precisa ser confirmada primeiro.',
         'serial-already-assigned'    => 'O número de série já foi atribuído ao produto: :product, número de série: :serial_number',
+        'exceeds-available-stock'    => 'Apenas :quantity :uom de :product estão disponíveis para entrega.',
 
         'cross-company' => [
             'title' => 'Transferência entre empresas não permitida',

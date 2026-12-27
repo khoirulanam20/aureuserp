@@ -291,6 +291,63 @@ class Move extends Model
         return ($location ?? $this->sourceLocation)->bypassesReservation() || ! $this->product->is_storable;
     }
 
+    /**
+     * A delivery can only hold goods that are there, while a receipt or a production move brings them in.
+     */
+    public function isLimitedByStock(): bool
+    {
+        return $this->operationType?->type === OperationTypeEnum::OUTGOING
+            && ! in_array($this->state, [MoveState::DONE, MoveState::CANCELED])
+            && ! $this->bypassesReservation();
+    }
+
+    /**
+     * What the lines reserve beyond the stock behind them, in the unit of the product.
+     */
+    public function unbackedQuantity(): float
+    {
+        return (float) $this->lines()->get()->sum(fn (MoveLine $line) => $line->unbackedQuantity());
+    }
+
+    /**
+     * What this delivery can hold at most, in the unit of the product.
+     */
+    public function deliverableQuantity(): float
+    {
+        $unbacked = $this->unbackedQuantity();
+
+        return (float) $this->lines()->sum('uom_qty') - $unbacked + $this->freeStock($unbacked);
+    }
+
+    protected function fitsStock(float $quantity): bool
+    {
+        return $this->isLimitedByStock()
+            && float_compare(
+                $this->uom->computeQuantity($quantity, $this->product->uom, roundingMethod: 'HALF-UP'),
+                $this->deliverableQuantity(),
+                precisionRounding: $this->product->uom->rounding
+            ) <= 0;
+    }
+
+    /**
+     * The stock nobody reserved, once the given reservation without stock is released.
+     *
+     * Such a reservation sits in a bucket of its own for a tracked product, so it takes nothing from the other lots.
+     */
+    public function freeStock(float $unbacked = 0.0): float
+    {
+        $isTrackedPerLot = in_array($this->product->tracking, [ProductTracking::LOT, ProductTracking::SERIAL]);
+
+        $available = ProductQuantity::availableFor(
+            $this->product,
+            $this->sourceLocation,
+            package: $this->packageLevel?->package,
+            allowNegative: ! $isTrackedPerLot,
+        );
+
+        return max($isTrackedPerLot ? $available : $available + $unbacked, 0.0);
+    }
+
     public function skipsPushRules(): bool
     {
         return $this->is_inventory
@@ -582,11 +639,43 @@ class Move extends Model
 
         $delta = $this->quantity - $this->lineQuantityTotal();
 
+        if (float_compare($delta, 0, precisionRounding: $this->uom->rounding) < 0 && $this->fitsStock($this->quantity)) {
+            $this->releaseUnbackedLines();
+
+            $delta = $this->quantity - $this->lineQuantityTotal();
+        }
+
         if (float_compare($delta, 0, precisionRounding: $this->uom->rounding) > 0) {
             $this->distributeQuantityAcrossLines($this->quantity);
         } elseif (float_compare($delta, 0, precisionRounding: $this->uom->rounding) < 0) {
             $this->reduceLinesBy(abs($delta));
         }
+    }
+
+    /**
+     * Drop what the lines reserve without stock, so lowering a delivery to its stock keeps the lots that are there.
+     */
+    protected function releaseUnbackedLines(): void
+    {
+        foreach ($this->lines()->get()->sortByDesc('id') as $line) {
+            $unbacked = $line->unbackedQuantity();
+
+            if (float_compare($unbacked, 0, precisionRounding: $this->product->uom->rounding) <= 0) {
+                continue;
+            }
+
+            if (float_compare($line->uom_qty, $unbacked, precisionRounding: $this->product->uom->rounding) <= 0) {
+                $line->delete();
+
+                continue;
+            }
+
+            $line->update([
+                'qty' => $this->product->uom->computeQuantity($line->uom_qty - $unbacked, $line->uom, roundingMethod: 'HALF-UP'),
+            ]);
+        }
+
+        $this->load('lines');
     }
 
     protected function reduceLinesBy(float $quantity): void
@@ -653,7 +742,9 @@ class Move extends Model
             $quantity -= $sameUom ? $taken : $line->uom->computeQuantity($taken, $this->uom, round: false);
         }
 
-        $newLines = $this->buildOverflowLines($quantity);
+        $limitedByStock = $this->isLimitedByStock();
+
+        $newLines = $limitedByStock ? collect() : $this->buildOverflowLines($quantity);
 
         MoveLine::whereIn('id', $emptied)->get()->each->delete();
 
@@ -661,7 +752,29 @@ class Move extends Model
             MoveLine::find($lineId)?->update(['qty' => $qty]);
         }
 
+        if ($limitedByStock) {
+            $newLines = $this->buildOverflowLines($this->reserveOverflow($quantity));
+        }
+
         return $newLines->map(fn (array $attributes) => $this->lines()->create($attributes));
+    }
+
+    /**
+     * Reserve the extra quantity from the lots and locations that hold it, and return what no stock could cover.
+     */
+    protected function reserveOverflow(float $quantity): float
+    {
+        if (float_compare($quantity, 0.0, precisionRounding: $this->uom->rounding) <= 0) {
+            return 0.0;
+        }
+
+        $this->load('lines');
+
+        $need = $this->uom->computeQuantity($quantity, $this->product->uom, roundingMethod: 'HALF-UP');
+
+        $taken = $this->reserveFrom($need, $this->sourceLocation, package: $this->packageLevel?->package, strict: false);
+
+        return max($this->product->uom->computeQuantity($need - $taken, $this->uom, round: false), 0.0);
     }
 
     protected function buildOverflowLines(float $quantity): Collection

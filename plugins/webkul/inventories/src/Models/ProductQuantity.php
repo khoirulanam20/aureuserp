@@ -520,6 +520,15 @@ class ProductQuantity extends Model
         );
     }
 
+    /**
+     * The quantity reserved beyond what the stock rows at the location hold.
+     */
+    public static function overReservedFor(Product $product, Location $location): float
+    {
+        return (float) static::findFor($product, $location)
+            ->sum(fn (self $stock) => max($stock->reserved_quantity - $stock->quantity, 0));
+    }
+
     public static function planReservation(
         Product $product,
         Location $location,

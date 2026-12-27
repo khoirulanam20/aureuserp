@@ -51,6 +51,7 @@ return [
         'split-done-or-cancel'       => 'لا يمكنك تقسيم حركة مخزون تم تعيينها على \'تم\' أو \'ملغاة\'.',
         'split-draft'                => 'لا يمكنك تقسيم حركة مسودة. يجب تأكيدها أولاً.',
         'serial-already-assigned'    => 'تم تعيين الرقم التسلسلي بالفعل للمنتج: :product، الرقم التسلسلي: :serial_number',
+        'exceeds-available-stock'    => 'المتاح للتسليم هو :quantity :uom فقط من :product.',
 
         'cross-company' => [
             'title' => 'النقل بين الشركات غير مسموح',

@@ -84,7 +84,9 @@ class CurrencyForm
                     ])
                     ->columns(3),
                 Section::make(__('support::filament/resources/currency.form.sections.rates.title'))
-                    ->description(__('support::filament/resources/currency.form.sections.rates.description'))
+                    ->description(__('support::filament/resources/currency.form.sections.rates.description', [
+                        'currency' => default_currency_code(),
+                    ]))
                     ->schema([
                         Repeater::make('rates')
                             ->relationship('rates')

@@ -51,6 +51,7 @@ return [
         'split-done-or-cancel'       => 'You cannot split a stock move that has been set to \'Done\' or \'Cancel\'.',
         'split-draft'                => 'You cannot split a draft move. It needs to be confirmed first.',
         'serial-already-assigned'    => 'The serial number has already been assigned to the Product: :product, Serial Number: :serial_number',
+        'exceeds-available-stock'    => 'Only :quantity :uom of :product are available to deliver.',
 
         'cross-company' => [
             'title' => 'Cross-company transfer not allowed',

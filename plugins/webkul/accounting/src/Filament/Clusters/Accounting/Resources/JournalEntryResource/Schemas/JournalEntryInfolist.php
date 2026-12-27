@@ -152,10 +152,10 @@ class JournalEntryInfolist
                                             ->weight(FontWeight::Bold),
                                         TextEntry::make('debit')
                                             ->placeholder('-')
-                                            ->money(fn ($record) => $record->currency?->name),
+                                            ->money(fn ($record) => $record->company?->currency?->name),
                                         TextEntry::make('credit')
                                             ->placeholder('-')
-                                            ->money(fn ($record) => $record->currency?->name),
+                                            ->money(fn ($record) => $record->company?->currency?->name),
                                     ])->columns(5),
                             ]),
 

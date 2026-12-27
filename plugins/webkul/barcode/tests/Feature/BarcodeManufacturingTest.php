@@ -88,7 +88,7 @@ it('refuses more output than the components of an actual-quantity order', functi
         ->call('executeAction', 'done')
         ->assertSet('noticeColor', 'danger');
 
-    expect($page->get('notice'))->toBe('Output (60) cannot exceed the components consumed (50).')
+    expect($page->get('notice'))->toBe('Output (60 Units) cannot exceed the components consumed (50 Units).')
         ->and($this->order->refresh()->state)->toBe(ManufacturingOrderState::CONFIRMED)
         ->and((float) $this->order->quantity_producing)->toBe(0.0);
 });

@@ -15,6 +15,8 @@ beforeEach(function () {
     config(['app.timezone' => 'Asia/Jakarta']);
     date_default_timezone_set('Asia/Jakarta');
 
+    $this->travelTo('2026-12-26 08:00:00');
+
     InventoryHelper::actingAsAdmin();
 
     Move::forgetAdditionalFlag();
