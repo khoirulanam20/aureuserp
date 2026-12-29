@@ -231,13 +231,14 @@ class PaymentRegister extends Model
         $switchAmount = 0.0;
 
         if ($this->installments_mode === 'full') {
-            if (
-                $this->currency->isZero($totalAmountValues['full_amount'] - $this->amount)
-                && $this->currency->isZero($totalAmountValues['full_amount'] - $totalAmountValues['amount_by_default'])
-            ) {
-                $switchAmount = 0.0;
-            } else {
+            $isFullAmount = $this->currency->isZero($totalAmountValues['full_amount'] - $this->amount);
+            $hasInstallments = ! $this->currency->isZero($totalAmountValues['full_amount'] - $totalAmountValues['amount_by_default']);
+
+            if (! $isFullAmount || $hasInstallments) {
                 $switchAmount = $totalAmountValues['amount_by_default'];
+            }
+
+            if ($isFullAmount && $hasInstallments) {
                 $htmlLines[] = __('This is the full amount.');
                 $htmlLines[] = __('Consider paying in installments instead.');
             }
