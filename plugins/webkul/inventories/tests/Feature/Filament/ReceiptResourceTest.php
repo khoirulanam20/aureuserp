@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -12,8 +13,11 @@ use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Page
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\ListReceipts;
 use Webkul\Inventory\Filament\Clusters\Operations\Resources\ReceiptResource\Pages\ViewReceipt;
 use Webkul\Inventory\Models\OperationType;
+use Webkul\Inventory\Models\ProductQuantity;
+use Webkul\Inventory\Settings\TraceabilitySettings;
 use Webkul\PluginManager\Models\Plugin;
 use Webkul\PluginManager\Package;
+use Webkul\Support\Models\UOM;
 
 require_once __DIR__.'/../../../../support/tests/Helpers/TestBootstrapHelper.php';
 require_once __DIR__.'/../../../../support/tests/Helpers/FilamentHelper.php';
@@ -235,4 +239,112 @@ it('saves a receipt quantity above the demand without any stock', function () {
         ->assertHasNoFormErrors();
 
     expect((float) $move->refresh()->quantity)->toBe(8.0);
+});
+
+function lotReceipt($product, float $demand)
+{
+    app(TraceabilitySettings::class)->fill(['enable_lots_serial_numbers' => true])->save();
+
+    $warehouse = InventoryHelper::warehouse();
+
+    InventoryHelper::trackLots($warehouse->inType);
+
+    $receipt = InventoryHelper::receipt($warehouse, [[$product, $demand]]);
+
+    Inventory::confirmTransfer($receipt);
+
+    return $receipt->refresh();
+}
+
+function generateLotsDialog($receipt)
+{
+    FilamentHelper::actingAs(['view_any_inventory_receipt', 'update_inventory_receipt']);
+
+    $move = $receipt->moves->first();
+
+    return Livewire::test(EditReceipt::class, ['record' => $receipt->id])
+        ->assertOk()
+        ->mountAction(TestAction::make('manageLines')->schemaComponent("moves.record-{$move->id}.quantity"))
+        ->mountAction(TestAction::make('generateLots')->schemaComponent());
+}
+
+function generatedLots($page): array
+{
+    return collect($page->get('mountedActions.0.data.lines'))
+        ->map(fn (array $line): array => [$line['lot_name'], (float) $line['qty']])
+        ->values()
+        ->all();
+}
+
+it('receives the exact decimal quantity when lots are generated', function (float $demand) {
+    $kg = UOM::query()->where('name', 'kg')->firstOrFail();
+
+    $product = InventoryHelper::lotTrackedProduct(['uom_id' => $kg->id, 'uom_po_id' => $kg->id]);
+    $receipt = lotReceipt($product, $demand);
+
+    $page = generateLotsDialog($receipt);
+
+    expect((float) $page->get('mountedActions.1.data.quantity_per_lot'))->toBe($demand)
+        ->and((float) $page->get('mountedActions.1.data.quantity_received'))->toBe($demand);
+
+    $page->set('mountedActions.1.data.first_lot', 'LOT-01')
+        ->callMountedAction()
+        ->assertHasNoErrors();
+
+    expect(generatedLots($page))->toBe([['LOT-01', $demand]]);
+
+    $page->callMountedAction()
+        ->assertHasNoErrors()
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    Inventory::completeTransfer($receipt->refresh());
+
+    $stock = ProductQuantity::where('product_id', $product->id)
+        ->where('location_id', $receipt->destination_location_id)
+        ->sole();
+
+    expect($receipt->refresh()->state)->toBe(OperationState::DONE)
+        ->and((float) $receipt->moves->first()->quantity)->toBe($demand)
+        ->and((float) $stock->quantity)->toBe($demand)
+        ->and($stock->lot->name)->toBe('LOT-01');
+})->with(['above one' => 495.2, 'below one' => 0.625]);
+
+it('splits a decimal quantity over the generated lots', function (float $perLot, array $quantities) {
+    $page = generateLotsDialog(lotReceipt(InventoryHelper::lotTrackedProduct(), 495.2))
+        ->set('mountedActions.1.data.first_lot', 'LOT-01')
+        ->set('mountedActions.1.data.quantity_per_lot', $perLot)
+        ->callMountedAction()
+        ->assertHasNoErrors();
+
+    expect(array_column(generatedLots($page), 1))->toBe($quantities);
+})->with([
+    'evenly'           => [123.8, [123.8, 123.8, 123.8, 123.8]],
+    'with a remainder' => [200, [200.0, 200.0, 95.2]],
+]);
+
+it('refuses to generate lots without a quantity per lot', function (?int $perLot) {
+    $page = generateLotsDialog(lotReceipt(InventoryHelper::lotTrackedProduct(), 495.2));
+
+    $before = generatedLots($page);
+
+    $page->set('mountedActions.1.data.first_lot', 'LOT-01')
+        ->set('mountedActions.1.data.quantity_per_lot', $perLot)
+        ->callMountedAction()
+        ->assertHasErrors(['mountedActions.1.data.quantity_per_lot']);
+
+    expect(generatedLots($page))->toBe($before);
+})->with(['empty' => null, 'zero' => 0]);
+
+it('generates whole serial numbers only', function () {
+    $page = generateLotsDialog(lotReceipt(InventoryHelper::serialTrackedProduct(), 3))
+        ->set('mountedActions.1.data.first_lot', 'SN-01')
+        ->set('mountedActions.1.data.quantity_received', 2.5)
+        ->callMountedAction()
+        ->assertHasErrors(['mountedActions.1.data.quantity_received'])
+        ->set('mountedActions.1.data.quantity_received', 3)
+        ->callMountedAction()
+        ->assertHasNoErrors();
+
+    expect(generatedLots($page))->toBe([['SN-01', 1.0], ['SN-02', 1.0], ['SN-03', 1.0]]);
 });

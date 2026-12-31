@@ -585,15 +585,19 @@ class OperationForm
                             TextInput::make('quantity_per_lot')
                                 ->label(__('inventories::filament/clusters/operations/resources/operation.form.tabs.operations.fields.lines.fields.quantity-per-lot'))
                                 ->numeric()
-                                ->minValue(1)
-                                ->default(fn () => $move->product->tracking == ProductTracking::SERIAL ? 1 : (int) ceil((float) ($move->product_uom_qty ?? 1)))
+                                ->minValue($move->product->tracking == ProductTracking::SERIAL ? 1 : 0.0001)
+                                ->default(fn () => $move->product->tracking == ProductTracking::SERIAL ? 1 : (float) ($move->product_uom_qty ?? 1))
+                                ->required()
                                 ->disabled($move->product->tracking == ProductTracking::SERIAL)
                                 ->dehydrated(),
                             TextInput::make('quantity_received')
                                 ->label(__('inventories::filament/clusters/operations/resources/operation.form.tabs.operations.fields.lines.fields.quantity-received'))
                                 ->numeric()
-                                ->minValue(1)
-                                ->default(fn () => (int) ceil((float) ($move->product_uom_qty ?? 0)))
+                                ->rule('integer', $move->product->tracking == ProductTracking::SERIAL)
+                                ->minValue($move->product->tracking == ProductTracking::SERIAL ? 1 : 0.0001)
+                                ->default(fn () => $move->product->tracking == ProductTracking::SERIAL
+                                    ? (int) ceil((float) ($move->product_uom_qty ?? 0))
+                                    : (float) ($move->product_uom_qty ?? 0))
                                 ->required(),
                             Toggle::make('keep_current_lines')
                                 ->label(__('inventories::filament/clusters/operations/resources/operation.form.tabs.operations.fields.lines.fields.keep-current-lines'))
@@ -602,11 +606,11 @@ class OperationForm
                         ->action(function (array $data, Get $get, Set $set) use ($move) {
                             $isSerial = $move->product->tracking == ProductTracking::SERIAL;
 
-                            $perLot = $isSerial ? 1.0 : max(1.0, (float) ($data['quantity_per_lot'] ?? 1));
+                            $perLot = $isSerial ? 1.0 : (float) $data['quantity_per_lot'];
 
                             $total = (float) ($data['quantity_received'] ?? 0);
 
-                            $count = $isSerial ? (int) $total : (int) ceil($total / $perLot);
+                            $count = $isSerial ? (int) $total : (int) ceil(round($total / $perLot, 6));
 
                             if ($count < 1) {
                                 return;
@@ -965,7 +969,7 @@ class OperationForm
             if ($isSerial) {
                 $qty = 1.0;
             } elseif ($i === $count - 1) {
-                $qty = $qtyTotal - ($qtyPerLot * ($count - 1));
+                $qty = round($qtyTotal - ($qtyPerLot * ($count - 1)), 4);
             } else {
                 $qty = $qtyPerLot;
             }

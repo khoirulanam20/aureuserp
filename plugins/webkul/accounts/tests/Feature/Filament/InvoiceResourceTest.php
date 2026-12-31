@@ -1,5 +1,6 @@
 <?php
 
+use Filament\Actions\Testing\TestAction;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\URL;
 use Livewire\Livewire;
@@ -207,3 +208,81 @@ it('refuses to pay a invoice with an amount that is not above zero', function (f
         ->and((float) $invoice->amount_residual)->toBe($residual)
         ->and($invoice->matchedPayments)->toHaveCount(0);
 })->with(['zero' => 0, 'negative' => -5000]);
+
+it('describes the amount to pay only when it matches the residual or an installment', function (?array $installments, ?float $amount, ?string $expectedText) {
+    FilamentHelper::actingAs(['view_any_account_invoice', 'update_account_invoice']);
+
+    AccountHelper::bankJournal();
+
+    $invoice = AccountHelper::invoice(MoveType::OUT_INVOICE, overrides: $installments
+        ? ['invoice_payment_term_id' => AccountHelper::paymentTerm($installments)->id]
+        : []);
+
+    AccountHelper::productLine($invoice, AccountHelper::account('income'), qty: 2, priceUnit: 100);
+
+    $invoice = AccountHelper::post($invoice);
+
+    expect((float) $invoice->amount_residual)->toBe(200.0)
+        ->and($invoice->paymentTermLines)->toHaveCount($installments ? 2 : 1);
+
+    $component = Livewire::test(EditInvoice::class, ['record' => $invoice->id])
+        ->mountAction(PayAction::class);
+
+    if ($amount !== null) {
+        $component->set('mountedActions.0.data.amount', $amount);
+    }
+
+    $texts = [
+        'This is the full amount.',
+        'Consider paying in installments instead.',
+        'Total for the installments before',
+        'Consider paying the full amount.',
+    ];
+
+    if ($expectedText === null) {
+        $component->assertMountedActionModalDontSee($texts);
+
+        return;
+    }
+
+    $component->assertMountedActionModalSee($expectedText);
+})->with([
+    'single term, full'         => [null, null, null],
+    'single term, partial'      => [null, 50, null],
+    'single term, overpaid'     => [null, 250, null],
+    'installments, default'     => [[[30, 0], [70, 60]], null, 'Total for the installments before'],
+    'installments, full'        => [[[30, 0], [70, 60]], 200, 'This is the full amount.'],
+    'installments, partial'     => [[[30, 0], [70, 60]], 50, null],
+    'installments, overpaid'    => [[[30, 0], [70, 60]], 250, null],
+]);
+
+it('switches the amount to pay between the installment and the full amount', function () {
+    FilamentHelper::actingAs(['view_any_account_invoice', 'update_account_invoice']);
+
+    AccountHelper::bankJournal();
+
+    $invoice = AccountHelper::invoice(MoveType::OUT_INVOICE, overrides: [
+        'invoice_payment_term_id' => AccountHelper::paymentTerm([[30, 0], [70, 60]])->id,
+    ]);
+
+    AccountHelper::productLine($invoice, AccountHelper::account('income'), qty: 2, priceUnit: 100);
+
+    $invoice = AccountHelper::post($invoice);
+
+    $component = Livewire::test(EditInvoice::class, ['record' => $invoice->id])
+        ->mountAction(PayAction::class);
+
+    $toggle = TestAction::make('toggleInstallments')->schemaComponent('amount');
+
+    expect((float) $component->get('mountedActions.0.data.amount'))->toBe(60.0);
+
+    $component->callAction($toggle)
+        ->assertMountedActionModalSee('This is the full amount.');
+
+    expect((float) $component->get('mountedActions.0.data.amount'))->toBe(200.0);
+
+    $component->callAction($toggle)
+        ->assertMountedActionModalSee('Total for the installments before');
+
+    expect((float) $component->get('mountedActions.0.data.amount'))->toBe(60.0);
+});

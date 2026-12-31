@@ -112,7 +112,7 @@
                                 
                                 @if (isset($line['date']))
                                     <div class="text-xs text-gray-500 dark:text-gray-400">
-                                        Paid on {{ $line['date']->format('M D, Y') }}
+                                        Paid on {{ $line['date']->format('M d, Y') }}
                                     </div>
                                 @endif
                             </div>
